@@ -12,10 +12,12 @@ import { cn } from '@/lib/utils'
  * Cidades sem fotografia cadastrada caem no degradê azul institucional.
  */
 
-// Capas oficiais empacotadas pelo bundler — nada de URL externa.
-// Óbidos-PA: fotografia aérea oficial fornecida (orla, igreja matriz e rio Amazonas).
-// Arquivo salvo pelo upload do usuário como image-4dbe4.png (não renomeável via tooling).
-const obidosCapa = new URL('../assets/image-4dbe4.png', import.meta.url).href
+// Capas oficiais empacotadas pelo bundler, organizadas por slug de cidade —
+// nada de URL externa. O arquivo é o binário EXATAMENTE como salvo pelo
+// upload (o ambiente não permite copiar/renomear/converter binário), por isso
+// o nome hash image-c3314.png em vez de public/images/cities/obidos.webp.
+// Óbidos-PA: fotografia aérea oficial (orla, igreja matriz e rio Amazonas).
+const obidosCapa = new URL('../assets/image-c3314.png', import.meta.url).href
 
 export interface CityVisualTheme {
   /** Fotografia de capa oficial da cidade (import/bundler ou futura URL do backend). */
