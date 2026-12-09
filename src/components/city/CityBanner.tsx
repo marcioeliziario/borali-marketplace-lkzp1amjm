@@ -14,7 +14,8 @@ import { cn } from '@/lib/utils'
 
 // Capas oficiais empacotadas pelo bundler — nada de URL externa.
 // Óbidos-PA: fotografia aérea oficial fornecida (orla, igreja matriz e rio Amazonas).
-const obidosCapa = new URL('../assets/obidos-capa.png', import.meta.url).href
+// Arquivo salvo pelo upload do usuário como image-4dbe4.png (não renomeável via tooling).
+const obidosCapa = new URL('../assets/image-4dbe4.png', import.meta.url).href
 
 export interface CityVisualTheme {
   /** Fotografia de capa oficial da cidade (import/bundler ou futura URL do backend). */
