@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
-  Search,
   Store as StoreIcon,
   Clock,
   Bike,
@@ -17,10 +16,10 @@ import { useCity } from '@/contexts/CityContext'
 import { Category, Store, Product } from '@/types'
 import { getCategories, getStoresByCity, getProductsByStore } from '@/services/api'
 import { isPromoActive, getPromoInfo } from '@/lib/catalog'
+import { CityBanner } from '@/components/city/CityBanner'
 import CategoryIcon from '@/components/common/CategoryIcon'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 
 export const MarketplaceHome: React.FC = () => {
@@ -118,54 +117,14 @@ export const MarketplaceHome: React.FC = () => {
         </div>
       </div>
 
-      {/* HERO SECTION / BANNER PRINCIPAL */}
-      <div className="bg-gradient-to-br from-[#1754AE] via-[#12428C] to-[#0D3067] text-white py-8 sm:py-12 px-4 shadow-inner relative overflow-hidden">
-        {/* Elemento de fundo sutil */}
-        <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-white/5 transform skew-x-12 pointer-events-none" />
-
-        <div className="max-w-7xl mx-auto relative z-10">
-          <div className="max-w-2xl space-y-4">
-            <div className="inline-flex items-center gap-2 bg-white/10 backdrop-blur-md px-3 py-1 rounded-full text-xs font-medium text-white/90">
-              <span className="w-2 h-2 rounded-full bg-[#E63239] animate-pulse" />
-              <span>O comércio local de Óbidos na palma da sua mão</span>
-            </div>
-
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-white leading-tight">
-              Sua cidade, <span className="text-[#E63239]">mais perto de você</span>
-            </h1>
-
-            <p className="text-sm sm:text-base text-white/80 leading-relaxed max-w-xl">
-              Peça dos melhores mercados, mercearias, distribuidoras e comércios locais em{' '}
-              {currentCityName}. Rápido, fácil e valorizando os empreendedores da nossa terra.
-            </p>
-
-            {/* BARRA DE PESQUISA */}
-            <div className="pt-2">
-              <div className="relative flex items-center bg-white rounded-xl shadow-lg p-1.5 max-w-xl text-slate-800">
-                <Search className="w-5 h-5 text-slate-400 ml-2.5 flex-shrink-0" />
-                <Input
-                  type="text"
-                  placeholder="Buscar estabelecimentos, bebidas, mercearias..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="border-none shadow-none focus-visible:ring-0 text-sm placeholder:text-slate-400 h-10 px-3"
-                />
-                {searchTerm && (
-                  <button
-                    onClick={() => setSearchTerm('')}
-                    className="text-xs text-slate-400 hover:text-slate-600 px-2 font-medium"
-                  >
-                    Limpar
-                  </button>
-                )}
-                <Button className="bg-[#E63239] hover:bg-[#c9242a] text-white px-5 rounded-lg font-semibold text-xs h-10 shadow-sm flex-shrink-0">
-                  Buscar
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* BANNER PRINCIPAL REGIONAL (capa oficial da cidade + busca) */}
+      <CityBanner
+        cityName={currentCityName}
+        citySlug={currentCitySlug}
+        searchValue={searchTerm}
+        onSearchChange={setSearchTerm}
+        onSearchClear={() => setSearchTerm('')}
+      />
 
       <div className="max-w-7xl mx-auto px-4 py-8 space-y-10">
         {/* CARROSSEL DE CATEGORIAS (19 Categorias Iniciais) */}
