@@ -14,7 +14,7 @@ import { logAudit } from '@/services/api'
 export const Login: React.FC = () => {
   const navigate = useNavigate()
   const location = useLocation()
-  const { login, user } = useAuth()
+  const { login } = useAuth()
 
   const queryParams = new URLSearchParams(location.search)
   const defaultTab = queryParams.get('tab') === 'register' ? 'register' : 'login'
@@ -42,7 +42,7 @@ export const Login: React.FC = () => {
     setIsLoading(false)
 
     if (res.success) {
-      logAudit('auth.login', 'users', '', { email })
+      void logAudit('auth.login', 'users', '', {})
       // Redirecionamento baseado no papel
       const currentUser = pb.authStore.model
       if (currentUser?.role === 'admin') {
@@ -75,37 +75,27 @@ export const Login: React.FC = () => {
     try {
       // Criação de cliente comum: NÃO permitir que o usuário defina role administrativa
       await pb.collection('users').create({
-        email: regEmail,
+        email: regEmail.trim(),
         password: regPassword,
         passwordConfirm: regPassword,
-        name: regName,
+        name: regName.trim(),
         phone: regPhone,
         role: 'customer', // Estritamente 'customer'
       })
 
-      logAudit('auth.register_customer', 'users', '', { email: regEmail })
+      void logAudit('auth.register_customer', 'users', '', {})
       setRegSuccess(true)
       setIsLoading(false)
 
-      // Login automático
-      await login(regEmail, regPassword)
-      setTimeout(() => {
-        navigate('/obidos')
-      }, 1500)
+      const result = await login(regEmail.trim(), regPassword)
+      if (result.success) navigate('/obidos')
+      else {
+        setActiveTab('login')
+        setError('Conta criada. Entre com seu e-mail e senha.')
+      }
     } catch (err: any) {
       setIsLoading(false)
       setError(err?.message || 'Falha ao criar conta. Verifique os dados.')
-    }
-  }
-
-  // Atalho de demonstração rápida para os avaliadores
-  const fillCredentials = (type: 'admin' | 'merchant') => {
-    if (type === 'admin') {
-      setEmail('marcio.eliziario@hotmail.com')
-      setPassword('Skip@Pass')
-    } else {
-      setEmail('comerciante.barbosa@borali.local')
-      setPassword('Skip@Pass')
     }
   }
 
@@ -186,32 +176,6 @@ export const Login: React.FC = () => {
                 </Button>
               </form>
 
-              {/* ATALHO DEMO PARA TESTADORES */}
-              <div className="pt-4 border-t border-slate-100 space-y-2">
-                <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider text-center">
-                  Contas de Demonstração (v0.1):
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => fillCredentials('admin')}
-                    className="text-[11px] text-slate-700 h-8"
-                  >
-                    Entrar como Admin
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => fillCredentials('merchant')}
-                    className="text-[11px] text-slate-700 h-8"
-                  >
-                    Entrar como Lojista
-                  </Button>
-                </div>
-              </div>
             </TabsContent>
 
             {/* ABA DE CADASTRO DE CLIENTE */}
