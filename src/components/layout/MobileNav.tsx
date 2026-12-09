@@ -36,13 +36,15 @@ export const MobileNav: React.FC = () => {
     },
     {
       label: 'Perfil',
-      path: '/perfil',
+      path: `/${citySlug}/conta`,
       icon: User,
       isActive:
         location.pathname === '/perfil' ||
         location.pathname === '/login' ||
-        location.pathname.startsWith('/painel') ||
-        location.pathname.startsWith('/admin'),
+        location.pathname === `/${citySlug}/conta` ||
+        location.pathname === `/${citySlug}/enderecos` ||
+        location.pathname === `/${citySlug}/conta/senha` ||
+        location.pathname.startsWith(`/${citySlug}/conta/`),
     },
   ]
 

@@ -176,9 +176,20 @@ export const Header: React.FC = () => {
                   </DropdownMenuItem>
                 )}
 
-                <DropdownMenuItem onClick={() => navigate('/perfil')} className="cursor-pointer">
+                <DropdownMenuItem
+                  onClick={() => navigate(`/${selectedCity?.slug || 'obidos'}/conta`)}
+                  className="cursor-pointer"
+                >
                   <User className="w-4 h-4 mr-2" />
-                  <span>Meus Dados</span>
+                  <span>Minha Conta</span>
+                </DropdownMenuItem>
+
+                <DropdownMenuItem
+                  onClick={() => navigate(`/${selectedCity?.slug || 'obidos'}/enderecos`)}
+                  className="cursor-pointer"
+                >
+                  <MapPin className="w-4 h-4 mr-2" />
+                  <span>Meus Endereços</span>
                 </DropdownMenuItem>
 
                 <DropdownMenuSeparator />

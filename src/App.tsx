@@ -13,6 +13,9 @@ import RoadmapPage from './pages/RoadmapPage'
 import CartPage from './pages/CartPage'
 import ProfilePage from './pages/ProfilePage'
 import NotFound from './pages/NotFound'
+import AccountPage from './pages/AccountPage'
+import AccountAddressesPage from './pages/AccountAddressesPage'
+import { PasswordPage } from './pages/PasswordPage'
 import { AuthProvider } from './contexts/AuthContext'
 import { CityProvider } from './contexts/CityContext'
 import { CartProvider } from './contexts/CartContext'
@@ -32,6 +35,15 @@ const App = () => (
 
                 {/* Rota da Cidade / Marketplace */}
                 <Route path="/:citySlug" element={<MarketplaceHome />} />
+
+                {/* Conta do Cliente (Onda 1A) — aninhada sob /:citySlug */}
+                <Route path="/:citySlug/conta" element={<AccountPage />} />
+                <Route path="/:citySlug/conta/senha" element={<PasswordPage mode="change" />} />
+                <Route
+                  path="/:citySlug/conta/senha/redefinir"
+                  element={<PasswordPage mode="reset" />}
+                />
+                <Route path="/:citySlug/enderecos" element={<AccountAddressesPage />} />
 
                 {/* Loja Virtual no formato /cidade/estabelecimento */}
                 <Route path="/:citySlug/:storeSlug" element={<StoreFront />} />

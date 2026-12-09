@@ -8,8 +8,17 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AlertCircle, ShieldCheck, CheckCircle2, Lock, ArrowRight } from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import pb from '@/lib/pocketbase/client'
 import { logAudit } from '@/services/api'
+import { requestPasswordReset } from '@/services/customer'
+import { formatPhoneBR } from '@/lib/masks'
 
 export const Login: React.FC = () => {
   const navigate = useNavigate()
@@ -32,6 +41,27 @@ export const Login: React.FC = () => {
   const [regPhone, setRegPhone] = useState('')
   const [lgpdConsent, setLgpdConsent] = useState(false)
   const [regSuccess, setRegSuccess] = useState(false)
+
+  // Recuperação de senha (Onda 1A)
+  const [forgotOpen, setForgotOpen] = useState(false)
+  const [forgotEmail, setForgotEmail] = useState('')
+  const [forgotSent, setForgotSent] = useState(false)
+  const [forgotLoading, setForgotLoading] = useState(false)
+  const [forgotError, setForgotError] = useState<string | null>(null)
+
+  const handleForgot = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setForgotError(null)
+    setForgotLoading(true)
+    try {
+      await requestPasswordReset(forgotEmail)
+      setForgotSent(true)
+    } catch (err: any) {
+      setForgotError(err?.message || 'Falha ao enviar o e-mail de redefinição.')
+    } finally {
+      setForgotLoading(false)
+    }
+  }
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -162,9 +192,13 @@ export const Login: React.FC = () => {
                     <Label htmlFor="password" className="text-xs font-semibold text-slate-700">
                       Senha
                     </Label>
-                    <span className="text-[11px] text-[#1754AE] hover:underline cursor-pointer">
+                    <button
+                      type="button"
+                      onClick={() => setForgotOpen(true)}
+                      className="text-[11px] text-[#1754AE] hover:underline"
+                    >
                       Esqueceu a senha?
-                    </span>
+                    </button>
                   </div>
                   <Input
                     id="password"
@@ -272,7 +306,7 @@ export const Login: React.FC = () => {
                       type="tel"
                       placeholder="(93) 98100-0000"
                       value={regPhone}
-                      onChange={(e) => setRegPhone(e.target.value)}
+                      onChange={(e) => setRegPhone(formatPhoneBR(e.target.value))}
                       className="text-xs h-9"
                     />
                   </div>
@@ -331,6 +365,59 @@ export const Login: React.FC = () => {
           </span>
         </div>
       </div>
+
+      {/* Modal de recuperação de senha */}
+      <Dialog open={forgotOpen} onOpenChange={setForgotOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Recuperar senha</DialogTitle>
+            <DialogDescription>
+              Informe seu e-mail de cadastro. Enviaremos um link para você definir uma nova senha.
+            </DialogDescription>
+          </DialogHeader>
+
+          {forgotSent ? (
+            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-center space-y-2">
+              <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
+              <h4 className="font-bold text-emerald-900 text-sm">E-mail enviado!</h4>
+              <p className="text-xs text-emerald-700 break-words">
+                Se {forgotEmail} estiver cadastrado, você receberá um link de redefinição em
+                instantes. Verifique também a caixa de spam.
+              </p>
+            </div>
+          ) : (
+            <form onSubmit={handleForgot} className="space-y-3">
+              {forgotError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">
+                  {forgotError}
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <Label htmlFor="forgot-email" className="text-xs font-semibold text-slate-700">
+                  E-mail
+                </Label>
+                <Input
+                  id="forgot-email"
+                  type="email"
+                  required
+                  placeholder="seuemail@exemplo.com"
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  autoComplete="email"
+                  className="text-xs h-10"
+                />
+              </div>
+              <Button
+                type="submit"
+                disabled={forgotLoading}
+                className="w-full bg-[#1754AE] hover:bg-[#12428C] text-white font-bold text-xs h-10 rounded-xl"
+              >
+                {forgotLoading ? 'Enviando…' : 'Enviar link de redefinição'}
+              </Button>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
