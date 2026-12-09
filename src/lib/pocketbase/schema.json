@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T03:25:08.996Z",
+  "generatedAt": "2026-12-09T03:28:21.885Z",
   "collections": [
     {
       "name": "users",
@@ -29,21 +29,31 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "role",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["admin", "merchant", "delivery", "customer"]
+          "selectValues": [
+            "admin",
+            "merchant",
+            "delivery",
+            "customer"
+          ]
         },
         {
           "name": "phone",
@@ -109,17 +119,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_cities_slug ON cities (slug)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_cities_slug ON cities (slug)"
+      ]
     },
     {
       "name": "categories",
@@ -173,17 +190,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_categories_slug ON categories (slug)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_categories_slug ON categories (slug)"
+      ]
     },
     {
       "name": "stores",
@@ -293,7 +317,12 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["pending", "approved", "rejected", "suspended"]
+          "selectValues": [
+            "pending",
+            "approved",
+            "rejected",
+            "suspended"
+          ]
         },
         {
           "name": "is_active",
@@ -318,7 +347,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["fixed", "neighborhood", "free", "pickup_only"]
+          "selectValues": [
+            "fixed",
+            "neighborhood",
+            "free",
+            "pickup_only"
+          ]
         },
         {
           "name": "delivery_fee",
@@ -361,17 +395,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_stores_city_slug ON stores (city_id, slug)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_stores_city_slug ON stores (city_id, slug)"
+      ]
     },
     {
       "name": "products",
@@ -502,21 +543,31 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["active", "inactive", "draft", "archived"]
+          "selectValues": [
+            "active",
+            "inactive",
+            "draft",
+            "archived"
+          ]
         },
         {
           "name": "created",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "description_full",
@@ -687,7 +738,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["pix", "cash", "card_on_delivery"]
+          "selectValues": [
+            "pix",
+            "cash",
+            "card_on_delivery"
+          ]
         },
         {
           "name": "subtotal",
@@ -745,14 +800,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -819,17 +879,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE INDEX idx_audit_created ON audit_log (created DESC)"]
+      "indexes": [
+        "CREATE INDEX idx_audit_created ON audit_log (created DESC)"
+      ]
     },
     {
       "name": "store_categories",
@@ -872,17 +939,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE INDEX idx_storecat_store ON store_categories (store_id)"]
+      "indexes": [
+        "CREATE INDEX idx_storecat_store ON store_categories (store_id)"
+      ]
     },
     {
       "name": "stock_movements",
@@ -944,7 +1018,9 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         }
       ],
       "indexes": [
