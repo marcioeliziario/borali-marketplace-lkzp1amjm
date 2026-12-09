@@ -99,31 +99,33 @@ export const CityBanner: React.FC<CityBannerProps> = ({
 
   return (
     <section
-      className={cn('relative overflow-hidden', className)}
+      className={cn('relative overflow-hidden bg-[#1754AE]', className)}
       aria-label={`Capa de ${cityName}`}
     >
-      {/* Fotografia de capa — apenas quando a cidade tem foto cadastrada */}
+      {/* Fotografia de capa — usa o tema estático da cidade (sem esperar o
+          backend), por isso aparece já durante o carregamento dos dados. */}
       {hasCover && (
         <img
           src={theme.coverImage}
           alt={`Vista aérea de ${cityName} — orla, cidade e rio Amazonas`}
           width={1366}
           height={768}
-          className="absolute inset-0 w-full h-full object-cover object-[42%_62%] md:object-[center_55%]"
+          className="absolute inset-0 z-0 w-full h-full object-cover object-[42%_62%] md:object-[center_55%]"
           loading="eager"
+          fetchPriority="high"
           decoding="async"
         />
       )}
 
-      {/* Degradê azul institucional LOCALIZADO: forte onde ficam os textos
-          (esquerda/base), desvanecendo para revelar a paisagem à direita.
-          Sem foto, vira o fundo azul institucional da cidade. */}
+      {/* Degradê azul institucional LOCALIZADO: no celular, a base (textos)
+          recebe o azul; no desktop, a faixa da esquerda (textos). O restante
+          da paisagem permanece com as cores naturais da foto. */}
       <div
         aria-hidden="true"
         className={cn(
-          'absolute inset-0',
+          'absolute inset-0 z-[1]',
           hasCover
-            ? 'bg-gradient-to-t md:bg-gradient-to-r from-[#1754AE] via-[#1754AE]/85 md:via-45% to-transparent to-55% md:to-70%'
+            ? 'bg-gradient-to-t md:bg-gradient-to-r from-[#1754AE] from-20% via-[#1754AE]/80 via-50% to-transparent to-75% md:from-[#1754AE] md:via-[#1754AE]/85 md:via-40% md:to-65%'
             : 'bg-gradient-to-br from-[#1754AE] via-[#12428C] to-[#0D3067]',
         )}
       />
