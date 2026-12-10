@@ -1,31 +1,42 @@
 /**
- * BORALI — PROBE de HOMOLOGAÇÃO dos PEDIDOS (Onda 2A)
+ * BORALI — PROBE de HOMOLOGAÇÃO dos PEDIDOS (Onda 2A).
  *
- * Padrão das homologações anteriores: cron TEMPORÁRIO com AUTOLIMPEZA
- * (cronRemove na 1ª execução; o agenda para ~1 min após o deploy para rodar
- * imediatamente). Exercita as rotas REAIS por HTTP ($http.send contra o URL
- * público do preview — meta.appURL é undefined nesta instância) autenticando
- * com record.newAuthToken() (login self-call não devolve token no JSVM).
+ * 10 cenários que exercem as REGRAS DE NEGÓCIO do núcleo de pedidos
+ * (orders.pb.js) DIRETAMENTE contra a API do PocketBase:
+ *   F1  recálculo server-side de preços/taxas (valores do cliente ignorados)
+ *   F2  idempotência/anti-duplicidade (mesma chave → mesmo pedido, replay)
+ *   F3  estoque insuficiente rejeitado e intacto
+ *   F5a pedido B (fixture para máquina de estados)
+ *   F5b transições de status pelo LOJISTA + order_status_history + restauração
+ *       de estoque no cancelamento elegível
+ *   F5c cliente NÃO registra transição (updateRule)
+ *   F4  loja com mensalidade bloqueada → 403 (bloqueio server-side)
+ *   F6  isolamento entre clientes (lista vazia + 404 no pedido alheio)
+ *   F7  API direta recusa mutação fora das regras (customer cria pedido
+ *       direto na coleção → negado; falta de campo obrigatório → negado)
+ *   F8  reativação comercial: mensalidade 'bloqueada' → 403; paga → aceito
  *
- * Resultado: console.log (stream crons) + resumo consolidado em audit_log
- * (action='homolog.orders'), servido por GET /backend/v1/borali/homolog/orders/results.
+ * RESULTADO: resumo consolidado em audit_log (action='homolog.orders'),
+ * servido por GET /backend/v1/borali/homolog/orders/results (rota que permanece
+ * no projeto, padrão das homologações). Evidência crua também no stream crons.
  *
- * IMPORTANTE (JSVM): TODAS as funções usadas num callback estão declaradas
- * INLINE nele — nada de top-level referenciado de dentro do callback.
- * Depois da execução este arquivo é reescrito SEM o cron (só a rota de leitura).
+ * IMPORTANTE (JSVM do Borali):
+ *  - TODA função usada num callback é declarada INLINE nele (nada de
+ *    top-level referenciado de dentro do callback);
+ *  - findRecordsByFilter NUNCA recebe objeto de params ({} ou "" falha com
+ *    "could not convert to dbx.Params") — filtros são INTERPOLADOS na string;
+ *  - findFirstRecordByFilter nunca é usado (padrão v0.2: só findRecordsByFilter);
+ *  - autenticação é feita com record.newAuthToken() — $http self-call de login
+ *    não devolve token nesta instância.
  */
 
-// Agenda para ~120s após o carregamento do hook (roda 1x e se remove)
-const _probe = new Date(Date.now() + 120000)
-const _probeSched = String(_probe.getUTCMinutes()) + ' ' + String(_probe.getUTCHours()) + ' * * *'
+// ---------------------------------------------------------------------------
+// Rota de DISPARO — POST /backend/v1/borali/homolog/orders/run
+// (chamada 1x pelo cron temporário homolog-orders-trigger.pb.js; DEPOIS do run
+// este arquivo é reescrito sem a rota, mantendo só a de leitura de resultados)
+// ---------------------------------------------------------------------------
 
-cronAdd('homolog_orders_probe', _probeSched, () => {
-  // Autolimpeza imediata: o cron já não existe no agendador
-  try {
-    cronRemove('homolog_orders_probe')
-  } catch (_) {}
-
-  const BASE = 'https://borali-marketplace-4248f.shrd01.internal.goskip.dev'
+routerAdd('POST', '/backend/v1/borali/homolog/orders/run', (e) => {
   const results = []
   const add = (id, name, pass, detail) => {
     results.push({ id: id, name: name, pass: !!pass, detail: String(detail || '') })
@@ -36,13 +47,26 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
   const nowIso = new Date().toISOString()
   const tag = 'H' + Math.floor(Date.now() / 1000).toString(36)
 
-  // ---------- helper HTTP (INLINE) ----------
+  // Bases candidatas: o proxy do preview pode stripar o header Authorization —
+  // o diag F0 escolhe a primeira base onde o token autentica de verdade.
+  const CANDIDATES = [
+    'https://borali-marketplace-4248f.shrd01.internal.goskip.dev',
+    'http://127.0.0.1:8090',
+    'http://127.0.0.1:8080',
+    'http://localhost:8090',
+  ]
+  let base = CANDIDATES[0]
+  let tokenValidLocal = false
+
+  // ---------- helper HTTP (INLINE) — usa SEMPRE newAuthToken, sem self-call) ----------
   const http = (method, path, token, bodyObj) => {
     const res = $http.send({
-      url: BASE + path,
+      url: base + path,
       method: method,
-      headers: token ? { Authorization: token } : {},
-      timeout: 30,
+      headers: token
+        ? { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
+        : { 'Content-Type': 'application/json' },
+      timeout: 60,
       body: bodyObj ? JSON.stringify(bodyObj) : '',
     })
     const status = res.statusCode != null ? res.statusCode : res.status || 0
@@ -59,6 +83,8 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
     return { status: status, data: data, error: errMsg }
   }
   const createOrder = (token, body) => http('POST', '/backend/v1/borali/orders', token, body)
+  // Filtro interpolado — SEM objeto de params (padrão v0.2)
+  const q = (v) => String(v).replace(/'/g, "\\'")
 
   // ------------------------------------------------------------------
   // SETUP — fixtures HMLG (loja, settings, 2 produtos, cliente, lojista)
@@ -71,12 +97,13 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
   let prodB = ''
   try {
     $app.runInTransaction((txApp) => {
-      const city = txApp.findFirstRecordByFilter('cities', 'is_active = true', '')
+      const cities = txApp.findRecordsByFilter('cities', 'is_active = true', '', 1, 0, null)
+      if (!cities || cities.length === 0) throw new Error('nenhuma cidade ativa')
       const storeCol = txApp.findCollectionByNameOrId('stores')
       const store = new Record(storeCol)
       store.set('name', '[HMLG2A] Loja de Pedidos ' + tag)
       store.set('slug', 'hmlg2a-' + tag.toLowerCase())
-      store.set('city_id', city.get('id'))
+      store.set('city_id', cities[0].get('id'))
       store.set('status', 'approved')
       store.set('is_active', true)
       store.set('delivery_type', 'fixed')
@@ -87,7 +114,6 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
       txApp.save(store)
       storeId = store.get('id')
 
-      // settings determinísticas (o hook também faz backfill; aqui garantimos)
       const stCol = txApp.findCollectionByNameOrId('store_settings')
       const st = new Record(stCol)
       st.set('store_id', storeId)
@@ -136,7 +162,7 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
         u.set('role', role)
         if (sid) u.set('store_id', sid)
         u.setPassword('Hmlg2a!Probe#2026')
-        u.set('verified', true)
+        u.setVerified(true)
         txApp.save(u)
         return u
       }
@@ -162,11 +188,53 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
   const addr = { street: 'Rua Teste', number: '10', neighborhood: 'Centro' }
 
   // ------------------------------------------------------------------
-  // F0 — controle: servidor acessível
+  // F0 — controle: base acessível + base onde o token autentica de verdade
   // ------------------------------------------------------------------
   try {
+    // 1) validade INTRÍNSECA do token (sem rede): findRecordByAuthToken
+    try {
+      const viaTok = $app.findRecordByAuthToken('users', custToken)
+      tokenValidLocal = !!viaTok && viaTok.get('id') === customerId
+    } catch (tokErr) {
+      tokenValidLocal = false
+      console.log('[homolog-orders] diag: token rejeitado localmente: ' + tokErr)
+    }
+    // 2) escolhe a base onde o MESMO token autentica via HTTP
+    let lastDiag = ''
+    for (const c of CANDIDATES) {
+      try {
+        const testRes = $http.send({
+          url: c + '/api/collections/users/auth-refresh',
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + custToken, 'Content-Type': 'application/json' },
+          timeout: 20,
+          body: '',
+        })
+        const st = testRes.statusCode != null ? testRes.statusCode : testRes.status || 0
+        lastDiag = c + ' → ' + st
+        if (st === 200) {
+          base = c
+          break
+        }
+      } catch (cErr) {
+        lastDiag = c + ' → exceção ' + cErr
+      }
+    }
     const h = http('GET', '/api/health', '', null)
-    add('F0', 'Controle de conectividade (/api/health)', h.status === 200, 'status=' + h.status)
+    add(
+      'F0',
+      'Controle: servidor acessível + token aceito',
+      h.status === 200 && tokenValidLocal && base === CANDIDATES[0],
+      'health=' +
+        h.status +
+        ' tokenLocal=' +
+        tokenValidLocal +
+        ' base=' +
+        base +
+        ' diag=[' +
+        lastDiag +
+        ']',
+    )
   } catch (err) {
     add('F0', 'Controle de conectividade', false, '' + err)
   }
@@ -350,11 +418,10 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
     // histórico gravado?
     const hist = $app.findRecordsByFilter(
       'order_status_history',
-      'order_id = {:oid}',
+      "order_id = '" + q(order2Id) + "'",
       'created',
       0,
       0,
-      { oid: order2Id },
     )
     const histRows = []
     for (const h of hist) histRows.push(h.getString('from_status') + '→' + h.getString('to_status'))
@@ -400,7 +467,6 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
 
   // ------------------------------------------------------------------
   // F4 — BLOQUEIO 403: mensalidade 'bloqueada' → 403, pedido NÃO criado
-  // (feita por último para não interferir nos outros casos)
   // ------------------------------------------------------------------
   try {
     $app.runInTransaction((txApp) => {
@@ -430,11 +496,10 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
     $app.runInTransaction((txApp) => {
       const recs = txApp.findRecordsByFilter(
         'merchant_dues',
-        "store_id = {:sid} && reference_month = '2099-12'",
+        "store_id = '" + q(storeId) + "' && reference_month = '2099-12'",
         '',
         1,
         0,
-        { sid: storeId },
       )
       for (const rec of recs) txApp.delete(rec)
     })
@@ -461,24 +526,106 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
   }
 
   // ------------------------------------------------------------------
-  // CLEANUP — remove todos os fixtures HMLG
+  // F7 — API DIRETA recusa mutação fora das regras
+  // (cliente tentando criar pedido direto na coleção orders, sem a rota)
+  // ------------------------------------------------------------------
+  try {
+    const r = http('POST', '/api/collections/orders/records', custToken, {
+      store_id: storeId,
+      status: 'delivered',
+      subtotal: 1,
+      total: 1,
+      items: [],
+    })
+    add(
+      'F7',
+      'API direta recusa mutação fora das regras (createRule de orders)',
+      r.status === 403 || r.status === 404 || r.status === 400,
+      'status=' + r.status + ' ' + r.error,
+    )
+  } catch (err) {
+    add('F7', 'API direta fora das regras', false, '' + err)
+  }
+
+  // ------------------------------------------------------------------
+  // F8 — REATIVAÇÃO comercial após pagamento da mensalidade:
+  // mensalidade 'bloqueada' → 403; paga + paid_at → aceito (200)
   // ------------------------------------------------------------------
   try {
     $app.runInTransaction((txApp) => {
-      const del = (col, filter, params) => {
-        const recs = txApp.findRecordsByFilter(col, filter, '', 0, 0, params || null)
+      const d = new Record(txApp.findCollectionByNameOrId('merchant_dues'))
+      d.set('store_id', storeId)
+      d.set('reference_month', '2099-11')
+      d.set('status', 'bloqueada')
+      d.set('amount', 50)
+      d.set('due_date', '2099-11-01 00:00:00.000Z')
+      txApp.save(d)
+    })
+    const blockedRes = createOrder(custToken, {
+      store_id: storeId,
+      idempotency_key: tag + '-F8a',
+      items: [{ product_id: prodA, quantity: 1 }],
+      fulfillment_type: 'delivery',
+      payment_method: 'pix',
+      delivery_address: addr,
+    })
+    // pagamento registrado → reativação imediata (padrão dues-cycle)
+    $app.runInTransaction((txApp) => {
+      const recs = txApp.findRecordsByFilter(
+        'merchant_dues',
+        "store_id = '" + q(storeId) + "' && reference_month = '2099-11'",
+        '',
+        1,
+        0,
+      )
+      if (recs && recs.length > 0) {
+        recs[0].set('status', 'paga')
+        recs[0].set('paid_at', '2099-11-30 00:00:00.000Z')
+        txApp.save(recs[0])
+      }
+    })
+    const paidRes = createOrder(custToken, {
+      store_id: storeId,
+      idempotency_key: tag + '-F8b',
+      items: [{ product_id: prodA, quantity: 1 }],
+      fulfillment_type: 'delivery',
+      payment_method: 'pix',
+      delivery_address: addr,
+    })
+    add(
+      'F8',
+      'Reativação após pagamento (bloqueada→403; paga→200)',
+      blockedRes.status === 403 && paidRes.status === 200,
+      'bloqueada status=' +
+        blockedRes.status +
+        ' | paga status=' +
+        paidRes.status +
+        ' ' +
+        (paidRes.error || blockedRes.error),
+    )
+  } catch (err) {
+    add('F8', 'Reativação comercial', false, '' + err)
+  }
+
+  // ------------------------------------------------------------------
+  // CLEANUP — remove todos os fixtures HMLG (orders/itens/histórico/estoque)
+  // ------------------------------------------------------------------
+  try {
+    $app.runInTransaction((txApp) => {
+      const del = (col, filter) => {
+        const recs = txApp.findRecordsByFilter(col, filter, '', 0, 0)
         for (const rec of recs) txApp.delete(rec)
       }
-      del('orders', 'idempotency_key ~ {:tag}', { tag: tag })
-      del('merchant_dues', 'store_id = {:sid}', { sid: storeId })
-      del('products', 'store_id = {:sid}', { sid: storeId })
-      del('store_settings', 'store_id = {:sid}', { sid: storeId })
-      del('stores', 'id = {:sid}', { sid: storeId })
-      del('users', 'id ~ {:p1} || id ~ {:p2} || id ~ {:p3}', {
-        p1: customerId,
-        p2: merchantId,
-        p3: otherId,
-      })
+      // pedidos de teste (e dependentes) pela chave de idempotência do probe
+      del('orders', "idempotency_key ~ '" + q(tag) + "'")
+      del('merchant_dues', "store_id = '" + q(storeId) + "'")
+      del('products', "store_id = '" + q(storeId) + "'")
+      del('store_settings', "store_id = '" + q(storeId) + "'")
+      del('stores', "id = '" + q(storeId) + "'")
+      del(
+        'users',
+        "id = '" + q(customerId) + "' || id = '" + q(merchantId) + "' || id = '" + q(otherId) + "'",
+      )
       console.log('[homolog-orders] cleanup concluído')
     })
   } catch (err) {
@@ -511,6 +658,7 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
     console.log('[homolog-orders] falha ao gravar resumo: ' + err)
   }
   console.log('[homolog-orders] RESUMO: ' + pass + '/' + results.length + ' PASS (tag ' + tag + ')')
+  return e.json(200, summary)
 })
 
 // ---------------------------------------------------------------------------
