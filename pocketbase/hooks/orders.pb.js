@@ -684,7 +684,10 @@ routerAdd(
 onRecordUpdateRequest((e) => {
   const rec = e.record
   const collectionName = rec.collection().name
-  if (collectionName !== 'orders') return // deixa outros hooks/coleções passarem
+  if (collectionName !== 'orders') {
+    e.next() // deixa outros hooks/coleções passarem
+    return
+  }
 
   const info = e.requestInfo
   const auth = (info && info.auth) || null
@@ -707,7 +710,10 @@ onRecordUpdateRequest((e) => {
 
   const newStatus = rec.getString('status')
   const oldStatus = original.getString('status')
-  if (newStatus === oldStatus) return // nada a fazer
+  if (newStatus === oldStatus) {
+    e.next() // nada a fazer — persiste como veio (no-op de update)
+    return
+  }
 
   const transitions = {
     awaiting_confirmation: ['confirmed', 'cancelled'],
@@ -806,5 +812,6 @@ onRecordUpdateRequest((e) => {
   } catch (err) {
     console.log('orders hook: falha ao gravar audit_log de transição: ' + err)
   }
-  // continua o update normalmente
+  // PERSISTE a transição: sem e.next() o update não grava (JSVM Skip exige)
+  e.next()
 }, 'orders')

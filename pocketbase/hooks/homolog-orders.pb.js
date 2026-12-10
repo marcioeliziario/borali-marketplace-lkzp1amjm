@@ -15,8 +15,8 @@
  * Depois da execução este arquivo é reescrito SEM o cron (só a rota de leitura).
  */
 
-// Agenda para ~70s após o carregamento do hook (roda 1x e se remove)
-const _probe = new Date(Date.now() + 70000)
+// Agenda para ~120s após o carregamento do hook (roda 1x e se remove)
+const _probe = new Date(Date.now() + 120000)
 const _probeSched = String(_probe.getUTCMinutes()) + ' ' + String(_probe.getUTCHours()) + ' * * *'
 
 cronAdd('homolog_orders_probe', _probeSched, () => {
@@ -25,7 +25,7 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
     cronRemove('homolog_orders_probe')
   } catch (_) {}
 
-  const BASE = 'https://borali--preview.goskip.app'
+  const BASE = 'https://borali-marketplace-4248f.shrd01.internal.goskip.dev'
   const results = []
   const add = (id, name, pass, detail) => {
     results.push({ id: id, name: name, pass: !!pass, detail: String(detail || '') })
@@ -71,7 +71,7 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
   let prodB = ''
   try {
     $app.runInTransaction((txApp) => {
-      const city = txApp.findFirstRecordByFilter('cities', '', '', 1, 0)
+      const city = txApp.findFirstRecordByFilter('cities', 'is_active = true', '')
       const storeCol = txApp.findCollectionByNameOrId('stores')
       const store = new Record(storeCol)
       store.set('name', '[HMLG2A] Loja de Pedidos ' + tag)
@@ -466,7 +466,7 @@ cronAdd('homolog_orders_probe', _probeSched, () => {
   try {
     $app.runInTransaction((txApp) => {
       const del = (col, filter, params) => {
-        const recs = txApp.findRecordsByFilter(col, filter, '', 0, 0, params || {})
+        const recs = txApp.findRecordsByFilter(col, filter, '', 0, 0, params || null)
         for (const rec of recs) txApp.delete(rec)
       }
       del('orders', 'idempotency_key ~ {:tag}', { tag: tag })
