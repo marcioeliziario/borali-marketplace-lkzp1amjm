@@ -31,7 +31,9 @@ routerAdd(
   '/backend/v1/borali/orders',
   (e) => {
     const info = e.requestInfo // PROPRIEDADE, não função
-    const auth = (info && info.auth) || null
+    // Neste JSVM o token autentica (requireAuth passa, auth-refresh = 200), mas
+    // info.auth chega VAZIO no handler — usar e.auth como fonte primária.
+    const auth = e.auth || (info && info.auth) || null
     if (!auth || !auth.get('id')) {
       throw new UnauthorizedError('Faça login para finalizar o pedido.')
     }

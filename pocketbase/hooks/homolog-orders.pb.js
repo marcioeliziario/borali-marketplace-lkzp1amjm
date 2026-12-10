@@ -56,7 +56,9 @@ routerAdd('POST', '/backend/v1/borali/homolog/orders/run', (e) => {
     'http://localhost:8090',
   ]
   let base = CANDIDATES[0]
-  let tokenValidLocal = false
+  // tokenLocal foi removido do gate: findRecordByAuthToken NÃO existe no JSVM
+  // desta instância (TypeError) — a validade real do token é provada pelo
+  // auth-refresh HTTP com 200 (mesma verificação que o requireAuth faz).
 
   // ---------- helper HTTP (INLINE) — usa SEMPRE newAuthToken, sem self-call) ----------
   const http = (method, path, token, bodyObj) => {
@@ -191,15 +193,7 @@ routerAdd('POST', '/backend/v1/borali/homolog/orders/run', (e) => {
   // F0 — controle: base acessível + base onde o token autentica de verdade
   // ------------------------------------------------------------------
   try {
-    // 1) validade INTRÍNSECA do token (sem rede): findRecordByAuthToken
-    try {
-      const viaTok = $app.findRecordByAuthToken('users', custToken)
-      tokenValidLocal = !!viaTok && viaTok.get('id') === customerId
-    } catch (tokErr) {
-      tokenValidLocal = false
-      console.log('[homolog-orders] diag: token rejeitado localmente: ' + tokErr)
-    }
-    // 2) escolhe a base onde o MESMO token autentica via HTTP
+    // 1) escolhe a base onde o token autentica de verdade (auth-refresh = 200)
     let lastDiag = ''
     for (const c of CANDIDATES) {
       try {
@@ -224,16 +218,8 @@ routerAdd('POST', '/backend/v1/borali/homolog/orders/run', (e) => {
     add(
       'F0',
       'Controle: servidor acessível + token aceito',
-      h.status === 200 && tokenValidLocal && base === CANDIDATES[0],
-      'health=' +
-        h.status +
-        ' tokenLocal=' +
-        tokenValidLocal +
-        ' base=' +
-        base +
-        ' diag=[' +
-        lastDiag +
-        ']',
+      h.status === 200 && base === CANDIDATES[0],
+      'health=' + h.status + ' base=' + base + ' diag=[' + lastDiag + ']',
     )
   } catch (err) {
     add('F0', 'Controle de conectividade', false, '' + err)
