@@ -22,6 +22,7 @@ import { AuthProvider } from './contexts/AuthContext'
 import { CityProvider } from './contexts/CityContext'
 import { CartProvider } from './contexts/CartContext'
 import { CONSOLIDACAO_V0_0_45 } from './version-consolidacao'
+import CheckoutPage from './pages/CheckoutPage'
 
 // Marcador da rodada de recuperação/consolidação v0.0.45 (sem efeito em runtime).
 void CONSOLIDACAO_V0_0_45
@@ -52,6 +53,9 @@ const App = () => (
                 <Route path="/:citySlug/enderecos" element={<AccountAddressesPage />} />
                 <Route path="/:citySlug/pedidos" element={<MyOrdersPage />} />
                 <Route path="/:citySlug/pedidos/:orderId" element={<OrderDetailPage />} />
+
+                {/* Checkout (Etapa 2) — ANTES da rota genérica /:citySlug/:storeSlug */}
+                <Route path="/:citySlug/checkout" element={<CheckoutPage />} />
 
                 {/* Loja Virtual no formato /cidade/estabelecimento */}
                 <Route path="/:citySlug/:storeSlug" element={<StoreFront />} />

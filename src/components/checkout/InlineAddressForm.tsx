@@ -16,7 +16,7 @@ const emptyForm = {
   street: '',
   number: '',
   complement: '',
-  district: '',
+  neighborhood: '',
   city_name: '',
   state: '',
   reference: '',
@@ -64,13 +64,13 @@ export const InlineAddressForm: React.FC<InlineAddressFormProps> = ({ saving, on
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="ck-district">Bairro</Label>
+          <Label htmlFor="ck-neighborhood">Bairro</Label>
           <Input
-            id="ck-district"
-            name="district"
+            id="ck-neighborhood"
+            name="neighborhood"
             autoComplete="off"
-            value={form.district}
-            onChange={(e) => set({ district: e.target.value })}
+            value={form.neighborhood}
+            onChange={(e) => set({ neighborhood: e.target.value })}
           />
         </div>
         <div className="space-y-1.5 sm:col-span-2">

@@ -2,6 +2,7 @@ import React from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ShoppingBag, ArrowLeft, Trash2, Plus, Minus, Store, Bike, AlertCircle } from 'lucide-react'
 import { useCart, lineUnitPrice } from '@/contexts/CartContext'
+import { useCity } from '@/contexts/CityContext'
 import { getPromoInfo, formatBRL } from '@/lib/catalog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -10,6 +11,8 @@ export const CartPage: React.FC = () => {
   const navigate = useNavigate()
   const { cartStore, items, updateQuantity, removeItem, clearCart, totalAmount, totalCount } =
     useCart()
+  const { selectedCity } = useCity()
+  const citySlug = cartStore?.expand?.city_id?.slug || selectedCity?.slug || 'obidos'
 
   if (items.length === 0 || !cartStore) {
     return (
@@ -177,8 +180,13 @@ export const CartPage: React.FC = () => {
             </span>
           </div>
 
-          <Link to="/roadmap" className="block w-full">
+          <Link to={`/${citySlug}/checkout`} className="block w-full">
             <Button className="w-full bg-[#1754AE] hover:bg-[#12428C] text-white text-xs font-bold py-2.5">
+              Finalizar pedido
+            </Button>
+          </Link>
+          <Link to="/roadmap" className="block w-full text-center">
+            <Button variant="ghost" size="sm" className="w-full text-xs text-slate-500">
               Consultar Próximas Fases no Roadmap
             </Button>
           </Link>
