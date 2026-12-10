@@ -156,7 +156,7 @@ onRecordCreateRequest((e) => {
         break
       }
       const dueDay = commercialDay(due.get('due_date'))
-      if (dueDay && today && dayNumber(today) - dayNumber(dueDay) >= 4) {
+      if (dueDay && today && dayNumber(today) - dayNumber(dueDay) >= 4 * 86400000) {
         blocked = true
         break
       }

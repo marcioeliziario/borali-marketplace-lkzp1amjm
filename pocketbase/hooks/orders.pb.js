@@ -70,8 +70,7 @@ routerAdd(
       }
       return out
     }
-    const filterValue = (value) =>
-      String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+    const filterValue = (value) => String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'")
     const readJSON = (rec, field) => {
       try {
         const parsed = JSON.parse(rec.getString(field) || '')
@@ -121,29 +120,23 @@ routerAdd(
       created: order.getString('created'),
       updated: order.getString('updated'),
     })
-    // Número sequencial diário por loja: BOR-YYYYMMDD-NNNN
-    const generateOrderNumber = (txApp) => {
+    // Identificador legível e collision-safe. A antiga implementação contava
+    // os pedidos do dia; sob concorrência duas transações calculavam o mesmo
+    // sufixo e uma delas falhava no índice UNIQUE de order_number.
+    const generateOrderNumber = () => {
       const d = new Date()
       const ymd =
         d.getFullYear() +
         String(d.getMonth() + 1).padStart(2, '0') +
         String(d.getDate()).padStart(2, '0')
-      let seq = 0
-      try {
-        const dayStart = ymd.slice(0, 4) + '-' + ymd.slice(4, 6) + '-' + ymd.slice(6, 8)
-        const todays = txApp.findRecordsByFilter(
-          'orders',
-          "store_id = '" + storeId.replace(/'/g, "\\'") + "' && created >= '" + dayStart + " 00:00:00.000Z'",
-          '-created',
-          0,
-          0,
-          null,
-        )
-        seq = todays ? todays.length : 0
-      } catch (_) {
-        seq = 0
-      }
-      return 'BOR-' + ymd + '-' + String(seq + 1).padStart(4, '0')
+      return (
+        'BOR-' +
+        ymd +
+        '-' +
+        Date.now().toString(36).slice(-8) +
+        '-' +
+        Math.random().toString(36).slice(2, 8)
+      )
     }
     // Compat com a coluna JSON legada `items` do pedido (leitura pela UI 2B)
     const buildLegacyItemsJson = (list) =>
@@ -168,7 +161,11 @@ routerAdd(
       try {
         const rows = $app.findRecordsByFilter(
           'orders',
-          "store_id = '" + filterValue(storeId) + "' && idempotency_key = '" + filterValue(idempotencyKey) + "'",
+          "store_id = '" +
+            filterValue(storeId) +
+            "' && idempotency_key = '" +
+            filterValue(idempotencyKey) +
+            "'",
           '',
           1,
           0,
@@ -223,7 +220,7 @@ routerAdd(
           break
         }
         const dueDay = commercialDay(due.get('due_date'))
-        if (dueDay && today && dayNumber(today) - dayNumber(dueDay) >= 4) {
+        if (dueDay && today && dayNumber(today) - dayNumber(dueDay) >= 4 * 86400000) {
           blocked = true
           break
         }
@@ -258,15 +255,15 @@ routerAdd(
     // ------------------------------------------------------------------
     let settings = null
     try {
-        const settingsRows = $app.findRecordsByFilter(
-          'store_settings',
-          "store_id = '" + filterValue(storeId) + "'",
-          '',
-          1,
-          0,
-          null,
-        )
-        settings = settingsRows && settingsRows.length ? settingsRows[0] : null
+      const settingsRows = $app.findRecordsByFilter(
+        'store_settings',
+        "store_id = '" + filterValue(storeId) + "'",
+        '',
+        1,
+        0,
+        null,
+      )
+      settings = settingsRows && settingsRows.length ? settingsRows[0] : null
     } catch (_) {
       settings = null
     }
@@ -549,172 +546,181 @@ routerAdd(
     // ------------------------------------------------------------------
     let order = null
     let replayed = false
-    const createErr = $app.runInTransaction((txApp) => {
-      try {
-        // Re-checar a chave ANTES da baixa. Em um reenvio concorrente, a
-        // operação idempotente não pode consumir estoque pela segunda vez.
+    let createErr = null
+    try {
+      $app.runInTransaction((txApp) => {
         try {
-          const dupRows = txApp.findRecordsByFilter(
-            'orders',
-            "store_id = '" + filterValue(storeId) + "' && idempotency_key = '" + filterValue(idempotencyKey) + "'",
-            '',
-            1,
-            0,
-            null,
-          )
-          const dup = dupRows && dupRows.length ? dupRows[0] : null
-          if (dup) {
-            order = dup
-            replayed = true
-            return null
-          }
-        } catch (_) {}
-
-        // Baixa transacional de estoque — nunca negativa. Movimentações são
-        // criadas após o pedido existir, para que recebam order_id diretamente.
-        const stockMovements = []
-        for (const it of itemsToCreate) {
-          if (!it.trackStock) continue
-          let rec
+          // Re-checar a chave ANTES da baixa. Em um reenvio concorrente, a
+          // operação idempotente não pode consumir estoque pela segunda vez.
           try {
-            rec = txApp.findRecordById('products', it.productId)
-          } catch (_) {
-            return 'Produto não encontrado no fechamento: ' + it.productId
-          }
-          const current = toNumber(rec.get('stock'))
-          if (it.quantity > current) {
-            return (
-              'Estoque insuficiente para ' +
-              it.name +
-              ' (disponível: ' +
-              current +
-              ' ' +
-              it.unit +
-              ').'
+            const dupRows = txApp.findRecordsByFilter(
+              'orders',
+              "store_id = '" +
+                filterValue(storeId) +
+                "' && idempotency_key = '" +
+                filterValue(idempotencyKey) +
+                "'",
+              '',
+              1,
+              0,
+              null,
             )
-          }
-          rec.set('stock', round2(current - it.quantity))
-          txApp.save(rec)
-          stockMovements.push({
-            productId: it.productId,
-            variationKey: it.variationKey || '',
-            delta: -it.quantity,
-            resultStock: round2(current - it.quantity),
-          })
-        }
-
-        const ordersCol = txApp.findCollectionByNameOrId('orders')
-        order = new Record(ordersCol)
-        order.set('order_number', generateOrderNumber(txApp))
-        order.set('store_id', storeId)
-        order.set('customer_id', auth.get('id'))
-        order.set('customer_name', customerName)
-        order.set('customer_phone', customerPhone)
-        order.set('delivery_address', deliveryAddress)
-        order.set('payment_method', paymentMethod)
-        order.set('subtotal', subtotal)
-        order.set('delivery_fee', appliedFee)
-        order.set('total', total)
-        order.set('items', buildLegacyItemsJson(itemsToCreate))
-        order.set('status', 'awaiting_confirmation')
-        order.set('status_history', [
-          { status: 'awaiting_confirmation', timestamp: new Date().toISOString() },
-        ])
-        order.set('notes', String(body.notes || '').slice(0, 1000))
-        order.set('fulfillment_type', fulfillment)
-        order.set('pickup_name', pickupName)
-        order.set('pickup_notes', pickupNotes)
-        order.set('customer_note', String(body.customer_note || '').slice(0, 1000))
-        order.set('cancel_reason', '')
-        order.set('idempotency_key', idempotencyKey)
-        order.set('total_items', totalItems)
-        order.set('stock_restored', false)
-        txApp.save(order)
-
-        for (const movement of stockMovements) {
-          try {
-            const mv = new Record(txApp.findCollectionByNameOrId('stock_movements'))
-            mv.set('store_id', storeId)
-            mv.set('product_id', movement.productId)
-            mv.set('order_id', order.get('id'))
-            mv.set('variation_key', movement.variationKey)
-            mv.set('delta', movement.delta)
-            mv.set('result_stock', movement.resultStock)
-            mv.set('reason', 'Pedido (baixa automática)')
-            mv.set('user_email', auth.getString('email'))
-            txApp.save(mv)
+            const dup = dupRows && dupRows.length ? dupRows[0] : null
+            if (dup) {
+              order = dup
+              replayed = true
+              return null
+            }
           } catch (_) {}
-        }
 
-        // Snapshot congelado em order_items
-        const itemsCol = txApp.findCollectionByNameOrId('order_items')
-        for (const it of itemsToCreate) {
-          const rec = new Record(itemsCol)
-          rec.set('order_id', order.get('id'))
-          rec.set('store_id', storeId)
-          rec.set('product_id', it.productId)
-          rec.set('product_name', it.name)
-          rec.set('product_image_url', it.imageUrl)
-          rec.set('unit', it.unit)
-          rec.set('variation_key', it.variationKey)
-          rec.set('variation_name', it.variationName)
-          rec.set('complement_ids', it.complementIds)
-          rec.set('complement_names', it.complementNames)
-          rec.set('complement_extra', it.complementExtra)
-          rec.set('variation_price', it.variationPrice)
-          rec.set('quantity', it.quantity)
-          rec.set('unit_price', it.unitPrice)
-          rec.set('total_price', it.lineTotal)
-          rec.set('line_note', it.lineNote)
-          txApp.save(rec)
-        }
+          // Baixa transacional de estoque — nunca negativa. Movimentações são
+          // criadas após o pedido existir, para que recebam order_id diretamente.
+          const stockMovements = []
+          for (const it of itemsToCreate) {
+            if (!it.trackStock) continue
+            let rec
+            try {
+              rec = txApp.findRecordById('products', it.productId)
+            } catch (_) {
+              throw new BadRequestError('Produto não encontrado no fechamento: ' + it.productId)
+            }
+            const current = toNumber(rec.get('stock'))
+            if (it.quantity > current) {
+              throw new BadRequestError(
+                'Estoque insuficiente para ' +
+                  it.name +
+                  ' (disponível: ' +
+                  current +
+                  ' ' +
+                  it.unit +
+                  ').',
+              )
+            }
+            rec.set('stock', round2(current - it.quantity))
+            txApp.save(rec)
+            stockMovements.push({
+              productId: it.productId,
+              variationKey: it.variationKey || '',
+              delta: -it.quantity,
+              resultStock: round2(current - it.quantity),
+            })
+          }
 
-        // Histórico de status
-        try {
-          const histCol = txApp.findCollectionByNameOrId('order_status_history')
-          const h = new Record(histCol)
-          h.set('order_id', order.get('id'))
-          h.set('store_id', storeId)
-          h.set('from_status', '')
-          h.set('to_status', 'awaiting_confirmation')
-          h.set('changed_by_id', auth.get('id'))
-          h.set('changed_by_email', auth.getString('email'))
-          h.set('changed_by_role', role)
-          h.set('reason', 'Pedido criado')
-          txApp.save(h)
+          const ordersCol = txApp.findCollectionByNameOrId('orders')
+          order = new Record(ordersCol)
+          order.set('order_number', generateOrderNumber())
+          order.set('store_id', storeId)
+          order.set('customer_id', auth.get('id'))
+          order.set('customer_name', customerName)
+          order.set('customer_phone', customerPhone)
+          order.set('delivery_address', deliveryAddress)
+          order.set('payment_method', paymentMethod)
+          order.set('subtotal', subtotal)
+          order.set('delivery_fee', appliedFee)
+          order.set('total', total)
+          order.set('items', buildLegacyItemsJson(itemsToCreate))
+          order.set('status', 'awaiting_confirmation')
+          order.set('status_history', [
+            { status: 'awaiting_confirmation', timestamp: new Date().toISOString() },
+          ])
+          order.set('notes', String(body.notes || '').slice(0, 1000))
+          order.set('fulfillment_type', fulfillment)
+          order.set('pickup_name', pickupName)
+          order.set('pickup_notes', pickupNotes)
+          order.set('customer_note', String(body.customer_note || '').slice(0, 1000))
+          order.set('cancel_reason', '')
+          order.set('idempotency_key', idempotencyKey)
+          order.set('total_items', totalItems)
+          order.set('stock_restored', false)
+          txApp.save(order)
+
+          for (const movement of stockMovements) {
+            try {
+              const mv = new Record(txApp.findCollectionByNameOrId('stock_movements'))
+              mv.set('store_id', storeId)
+              mv.set('product_id', movement.productId)
+              mv.set('order_id', order.get('id'))
+              mv.set('variation_key', movement.variationKey)
+              mv.set('delta', movement.delta)
+              mv.set('result_stock', movement.resultStock)
+              mv.set('reason', 'Pedido (baixa automática)')
+              mv.set('user_email', auth.getString('email'))
+              txApp.save(mv)
+            } catch (_) {}
+          }
+
+          // Snapshot congelado em order_items
+          const itemsCol = txApp.findCollectionByNameOrId('order_items')
+          for (const it of itemsToCreate) {
+            const rec = new Record(itemsCol)
+            rec.set('order_id', order.get('id'))
+            rec.set('store_id', storeId)
+            rec.set('product_id', it.productId)
+            rec.set('product_name', it.name)
+            rec.set('product_image_url', it.imageUrl)
+            rec.set('unit', it.unit)
+            rec.set('variation_key', it.variationKey)
+            rec.set('variation_name', it.variationName)
+            rec.set('complement_ids', it.complementIds)
+            rec.set('complement_names', it.complementNames)
+            rec.set('complement_extra', it.complementExtra)
+            rec.set('variation_price', it.variationPrice)
+            rec.set('quantity', it.quantity)
+            rec.set('unit_price', it.unitPrice)
+            rec.set('total_price', it.lineTotal)
+            rec.set('line_note', it.lineNote)
+            txApp.save(rec)
+          }
+
+          // Histórico de status
+          try {
+            const histCol = txApp.findCollectionByNameOrId('order_status_history')
+            const h = new Record(histCol)
+            h.set('order_id', order.get('id'))
+            h.set('store_id', storeId)
+            h.set('from_status', '')
+            h.set('to_status', 'awaiting_confirmation')
+            h.set('changed_by_id', auth.get('id'))
+            h.set('changed_by_email', auth.getString('email'))
+            h.set('changed_by_role', role)
+            h.set('reason', 'Pedido criado')
+            txApp.save(h)
+          } catch (err) {
+            console.log('orders hook: falha ao gravar histórico: ' + err)
+          }
+
+          // Auditoria
+          try {
+            const logCol = txApp.findCollectionByNameOrId('audit_log')
+            const log = new Record(logCol)
+            log.set('action', 'order.created')
+            log.set('resource', 'orders')
+            log.set('resource_id', order.get('id'))
+            log.set('user_id', auth.get('id'))
+            log.set('user_email', auth.getString('email'))
+            log.set('user_role', role)
+            log.set('details', {
+              order_number: order.getString('order_number'),
+              store_id: storeId,
+              subtotal: subtotal,
+              delivery_fee: appliedFee,
+              total: total,
+              total_items: totalItems,
+              fulfillment: fulfillment,
+              payment_method: paymentMethod,
+            })
+            txApp.save(log)
+          } catch (err) {
+            console.log('orders hook: falha ao gravar audit_log: ' + err)
+          }
+          return null
         } catch (err) {
-          console.log('orders hook: falha ao gravar histórico: ' + err)
+          throw err
         }
-
-        // Auditoria
-        try {
-          const logCol = txApp.findCollectionByNameOrId('audit_log')
-          const log = new Record(logCol)
-          log.set('action', 'order.created')
-          log.set('resource', 'orders')
-          log.set('resource_id', order.get('id'))
-          log.set('user_id', auth.get('id'))
-          log.set('user_email', auth.getString('email'))
-          log.set('user_role', role)
-          log.set('details', {
-            order_number: order.getString('order_number'),
-            store_id: storeId,
-            subtotal: subtotal,
-            delivery_fee: appliedFee,
-            total: total,
-            total_items: totalItems,
-            fulfillment: fulfillment,
-            payment_method: paymentMethod,
-          })
-          txApp.save(log)
-        } catch (err) {
-          console.log('orders hook: falha ao gravar audit_log: ' + err)
-        }
-        return null
-      } catch (err) {
-        return String(err)
-      }
-    })
+      })
+    } catch (err) {
+      createErr = String(err)
+    }
 
     if (createErr) {
       // Corrida entre duas requisições com a mesma chave: a transação que

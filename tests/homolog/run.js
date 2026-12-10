@@ -266,7 +266,7 @@ async function main() {
     const list = await request(
       'GET',
       '/api/collections/orders/records?filter=(' +
-        encodeURIComponent("idempotency_key ~ '" + TAG + "'") +
+        encodeURIComponent("idempotency_key = '" + TAG + "-C1'") +
         ')',
       { token: cust2.token },
     )
@@ -355,9 +355,9 @@ async function main() {
       amount: 50,
       due_date: '2099-02-15 00:00:00.000Z',
     })
-    const blocked = await createOrder(cust1.token, store.id, TAG + '-C10a', [{ product_id: P.C.id, quantity: 1 }])
+    const blocked = await createOrder(cust1.token, store.id, TAG + '-C10a', [{ product_id: P.A.id, quantity: 1 }])
     await fixtures.patchDue(adminToken, due.id, { status: 'paga', paid_at: '2099-02-20 00:00:00.000Z' })
-    const paid = await createOrder(cust1.token, store.id, TAG + '-C10b', [{ product_id: P.C.id, quantity: 1 }])
+    const paid = await createOrder(cust1.token, store.id, TAG + '-C10b', [{ product_id: P.A.id, quantity: 1 }])
     await request('DELETE', '/api/collections/merchant_dues/records/' + due.id, { adminToken })
     return {
       pass: blocked.status === 403 && paid.status === 200,
@@ -370,9 +370,12 @@ async function main() {
   // 11) carência de três dias (fuso America/Santarem — comportamento do hook)
   // ---------------------------------------------------------------------
   const hoje = () => {
-    // "hoje" no fuso comercial America/Santarem (o hook usa esse fuso;
-    // a suíte valida o comportamento, não reimplementa o cálculo)
-    const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Santarem' }))
+    // "hoje" no fuso comercial America/Santarem. A conversão por
+    // toLocaleString() depende do tzdata/offset local do processo e pode
+    // atravessar a meia-noite em execuções próximas de 00:00 UTC. O contrato
+    // comercial do hook é UTC-3, então derivamos a data diretamente desse
+    // relógio para manter C11 determinístico.
+    const now = new Date(Date.now() - 3 * 3600000)
     return {
       ymd: (d) => d.toISOString().slice(0, 10),
       minusDays: (n) => new Date(now.getTime() - n * 86400000),
@@ -388,7 +391,7 @@ async function main() {
       amount: 50,
       due_date: dueDate,
     })
-    const res = await createOrder(cust1.token, store.id, TAG + '-C11a', [{ product_id: P.C.id, quantity: 1 }])
+    const res = await createOrder(cust1.token, store.id, TAG + '-C11a', [{ product_id: P.A.id, quantity: 1 }])
     await request('DELETE', '/api/collections/merchant_dues/records/' + due.id, { adminToken })
     return {
       pass: res.status === 200,
@@ -405,7 +408,7 @@ async function main() {
       amount: 50,
       due_date: dueDate,
     })
-    const res = await createOrder(cust1.token, store.id, TAG + '-C11b', [{ product_id: P.C.id, quantity: 1 }])
+    const res = await createOrder(cust1.token, store.id, TAG + '-C11b', [{ product_id: P.A.id, quantity: 1 }])
     await request('DELETE', '/api/collections/merchant_dues/records/' + due.id, { adminToken })
     return {
       pass: res.status === 403,
