@@ -8,6 +8,7 @@ import MarketplaceHome from './pages/MarketplaceHome'
 import StoreFront from './pages/StoreFront'
 import Login from './pages/Login'
 import { MerchantDashboard } from './pages/MerchantDashboard'
+import { MerchantOrdersPage } from './pages/MerchantOrdersPage'
 import AdminDashboard from './pages/AdminDashboard'
 import RoadmapPage from './pages/RoadmapPage'
 import CartPage from './pages/CartPage'
@@ -70,6 +71,7 @@ const App = () => (
 
                 {/* Painéis Protegidos */}
                 <Route path="/painel-lojista" element={<MerchantDashboard />} />
+                <Route path="/painel-lojista/pedidos" element={<MerchantOrdersPage />} />
                 <Route path="/admin" element={<AdminDashboard />} />
 
                 {/* Documentação de Roadmap do Projeto (v0.1 a v1.0) */}

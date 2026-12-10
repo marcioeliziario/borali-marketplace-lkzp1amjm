@@ -476,12 +476,19 @@ export const MerchantDashboard: React.FC = () => {
             <p className="text-lg font-bold text-slate-900">{formatBRL(totalStockValue)}</p>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="p-3">
-            <p className="text-[10px] text-slate-500 uppercase tracking-wide">Pedidos (v0.3)</p>
-            <p className="text-lg font-bold text-slate-400">{orders.length}</p>
-          </CardContent>
-        </Card>
+        <Link
+          to="/painel-lojista/pedidos"
+          className="block"
+          aria-label="Abrir fila de pedidos da loja"
+        >
+          <Card className="hover:border-[#1754AE] transition-colors h-full">
+            <CardContent className="p-3">
+              <p className="text-[10px] text-slate-500 uppercase tracking-wide">Pedidos</p>
+              <p className="text-lg font-bold text-[#1754AE]">{orders.length}</p>
+              <p className="text-[10px] text-slate-400">Abrir fila de pedidos</p>
+            </CardContent>
+          </Card>
+        </Link>
       </div>
 
       {/* Busca + ações em lote */}

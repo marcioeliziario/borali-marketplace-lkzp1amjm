@@ -1,6 +1,6 @@
 import React from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ShoppingBag, ArrowLeft, Trash2, Plus, Minus, Store, Bike, AlertCircle } from 'lucide-react'
+import { ShoppingBag, ArrowLeft, Trash2, Plus, Minus, Store, Bike } from 'lucide-react'
 import { useCart, lineUnitPrice } from '@/contexts/CartContext'
 import { useCity } from '@/contexts/CityContext'
 import { getPromoInfo, formatBRL } from '@/lib/catalog'
@@ -171,15 +171,6 @@ export const CartPage: React.FC = () => {
             <span className="text-[#1754AE]">R$ {finalTotal.toFixed(2).replace('.', ',')}</span>
           </div>
 
-          <div className="pt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 flex items-start gap-2 text-[11px]">
-            <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-            <span>
-              <strong>Fase Atual (v0.2):</strong> A estrutura de pedidos e carrinho por loja está
-              implementada. Conforme o roadmap, a finalização completa de pedidos e pagamentos
-              entrará nas versões <strong>v0.3 e v0.4</strong>.
-            </span>
-          </div>
-
           <Link to={`/${citySlug}/checkout`} className="block w-full">
             <Button className="w-full bg-[#1754AE] hover:bg-[#12428C] text-white text-xs font-bold py-2.5">
               Finalizar pedido
@@ -187,7 +178,7 @@ export const CartPage: React.FC = () => {
           </Link>
           <Link to="/roadmap" className="block w-full text-center">
             <Button variant="ghost" size="sm" className="w-full text-xs text-slate-500">
-              Consultar Próximas Fases no Roadmap
+              Consultar Roadmap
             </Button>
           </Link>
         </div>
