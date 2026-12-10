@@ -14,7 +14,9 @@ import {
   MapPin,
   Clock,
   Sparkles,
+  Wallet,
 } from 'lucide-react'
+import { DuesAdminPanel } from '@/components/admin/DuesAdminPanel'
 import { useAuth } from '@/contexts/AuthContext'
 import {
   getAllCitiesAdmin,
@@ -223,6 +225,10 @@ export const AdminDashboard: React.FC = () => {
             <TabsTrigger value="audit" className="text-xs font-semibold px-4 py-2">
               <FileText className="w-4 h-4 mr-1.5" />
               Auditoria & Segurança
+            </TabsTrigger>
+            <TabsTrigger value="dues" className="text-xs font-semibold px-4 py-2">
+              <Wallet className="w-4 h-4 mr-1.5" />
+              Mensalidades
             </TabsTrigger>
           </TabsList>
 
@@ -473,6 +479,19 @@ export const AdminDashboard: React.FC = () => {
                 </table>
               </div>
             </div>
+          </TabsContent>
+
+          {/* TAB 5: MENSALIDADES (Prioridade 2 — gestão manual) */}
+          <TabsContent value="dues" className="space-y-4">
+            <div>
+              <h3 className="font-bold text-slate-900 text-lg">Gestão de Mensalidades</h3>
+              <p className="text-xs text-slate-500">
+                Cobrança manual por estabelecimento — sem integração de pagamento automática nesta
+                etapa. Cron diário em America/Santarem: aviso 5/1 dias, carência de 3 dias e
+                bloqueio automático após a carência; reativação imediata ao registrar pagamento.
+              </p>
+            </div>
+            <DuesAdminPanel stores={stores} />
           </TabsContent>
         </Tabs>
       </div>

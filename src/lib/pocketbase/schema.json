@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T12:20:09.921Z",
+  "generatedAt": "2026-12-10T12:29:06.430Z",
   "collections": [
     {
       "name": "users",
@@ -1058,6 +1058,113 @@
         }
       ],
       "indexes": ["CREATE INDEX `idx_customer_addresses_user` ON `customer_addresses` (user_id)"]
+    },
+    {
+      "name": "merchant_dues",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && store_id = @request.auth.store_id)",
+        "view": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && store_id = @request.auth.store_id)",
+        "create": "@request.auth.role = 'admin'",
+        "update": "@request.auth.role = 'admin'",
+        "delete": "@request.auth.role = 'admin'"
+      },
+      "fields": [
+        {
+          "name": "store_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "stores"
+        },
+        {
+          "name": "reference_month",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "amount",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "due_date",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "paid_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "payment_method",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pix", "dinheiro", "transferencia", "outro"]
+        },
+        {
+          "name": "payment_note",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "external_pix_url",
+          "type": "url",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["a_pagar", "paga", "vencida", "carencia", "bloqueada", "isenta"]
+        },
+        {
+          "name": "is_exempt",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "postpone_reason",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_dues_store_month ON merchant_dues (store_id, reference_month)",
+        "CREATE INDEX idx_dues_store ON merchant_dues (store_id)",
+        "CREATE INDEX idx_dues_status ON merchant_dues (status)"
+      ]
     }
   ]
 }

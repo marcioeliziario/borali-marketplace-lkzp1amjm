@@ -29,6 +29,7 @@ import { ComplementsEditor } from '@/components/merchant/ComplementsEditor'
 import { CategoryManagerModal } from '@/components/merchant/CategoryManagerModal'
 import { StockAdjustModal } from '@/components/merchant/StockAdjustModal'
 import { CSVImportModal } from '@/components/merchant/CSVImportModal'
+import { DuesMerchantPanel } from '@/components/merchant/DuesMerchantPanel'
 import pb from '@/lib/pocketbase/client'
 import {
   Dialog,
@@ -436,6 +437,9 @@ export const MerchantDashboard: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {/* Mensalidade (leitura — loja não altera valores/status) */}
+      <DuesMerchantPanel store={store} />
 
       {/* Alertas */}
       {lowStockCount > 0 && (
