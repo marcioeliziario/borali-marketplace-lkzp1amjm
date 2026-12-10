@@ -19,6 +19,10 @@ import { PasswordPage } from './pages/PasswordPage'
 import { AuthProvider } from './contexts/AuthContext'
 import { CityProvider } from './contexts/CityContext'
 import { CartProvider } from './contexts/CartContext'
+import { CONSOLIDACAO_V0_0_45 } from './version-consolidacao'
+
+// Marcador da rodada de recuperação/consolidação v0.0.45 (sem efeito em runtime).
+void CONSOLIDACAO_V0_0_45
 
 const App = () => (
   <BrowserRouter>
