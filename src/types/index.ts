@@ -168,14 +168,120 @@ export type OrderStatus =
   | 'delivered'
   | 'cancelled'
 
-export interface OrderItem {
+export type PaymentMethod = 'pix' | 'cash' | 'card_on_delivery' | 'card_online' | 'wallet'
+export type FulfillmentType = 'delivery' | 'pickup'
+
+/** Transições válidas da máquina de estados (espelha orders.pb.js). */
+export const ORDER_STATUS_FLOW: Record<OrderStatus, OrderStatus[]> = {
+  awaiting_confirmation: ['confirmed', 'cancelled'],
+  confirmed: ['preparing', 'cancelled'],
+  preparing: ['ready_for_pickup', 'cancelled'],
+  ready_for_pickup: ['out_for_delivery', 'delivered', 'cancelled'],
+  out_for_delivery: ['delivered', 'cancelled'],
+  delivered: [],
+  cancelled: [],
+}
+
+export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
+  awaiting_confirmation: 'Aguardando confirmação',
+  confirmed: 'Confirmado',
+  preparing: 'Em preparo',
+  ready_for_pickup: 'Pronto',
+  out_for_delivery: 'Em entrega',
+  delivered: 'Concluído',
+  cancelled: 'Cancelado',
+}
+
+/** Seleção enviada pelo cliente — preços/valores NUNCA vêm daqui. */
+export interface OrderItemInput {
   product_id: string
-  name: string
+  quantity: number
+  variation_key?: string
+  complement_ids?: string[]
+  line_note?: string
+}
+
+export interface OrderAddressInput {
+  street: string
+  number: string
+  neighborhood: string
+  complement?: string
+  reference?: string
+  cep?: string
+  city_name?: string
+  state?: string
+}
+
+export interface CreateOrderInput {
+  store_id: string
+  idempotency_key: string
+  items: OrderItemInput[]
+  fulfillment_type?: FulfillmentType
+  payment_method: PaymentMethod
+  delivery_address?: OrderAddressInput
+  pickup_name?: string
+  pickup_notes?: string
+  customer_note?: string
+  notes?: string
+}
+
+/** Item congelado no snapshot (order_items / campo items do pedido). */
+export interface OrderItemSnapshot {
+  product_id: string
+  product_name: string
   unit_price: number
   quantity: number
   total_price: number
   unit?: string
-  notes?: string
+  variation_key?: string
+  variation_name?: string
+  complement_ids?: string[]
+  complement_names?: string[]
+  complement_extra?: number
+  line_note?: string
+}
+
+/** Registro da coleção order_items (snapshot congelado). */
+export interface OrderItemRecord extends OrderItemSnapshot {
+  id: string
+  order_id: string
+  store_id: string
+  product_image_url?: string
+  variation_price?: number
+  created?: string
+  updated?: string
+}
+
+/** Registro da coleção order_status_history. */
+export interface OrderStatusHistoryRecord {
+  id: string
+  order_id: string
+  store_id: string
+  from_status: OrderStatus | ''
+  to_status: OrderStatus
+  changed_by_id?: string
+  changed_by_email?: string
+  changed_by_role?: string
+  reason?: string
+  created?: string
+}
+
+export interface StoreSettings {
+  id: string
+  store_id: string
+  delivery_enabled?: boolean
+  pickup_enabled?: boolean
+  delivery_fee?: number
+  free_delivery_min?: number
+  min_order_value?: number
+  prep_time_min?: number
+  accepts_pix?: boolean
+  accepts_cash?: boolean
+  accepts_card_on_delivery?: boolean
+  accepts_card_online?: boolean
+  accepts_wallet?: boolean
+  created?: string
+  updated?: string
 }
 
 export interface Order {
@@ -185,26 +291,33 @@ export interface Order {
   customer_id?: string
   customer_name: string
   customer_phone: string
-  delivery_address: {
-    street: string
-    number: string
-    neighborhood: string
-    complement?: string
-    reference?: string
-  }
-  payment_method: 'pix' | 'cash' | 'card_on_delivery'
+  delivery_address?: OrderAddressInput | null
+  payment_method: PaymentMethod
   subtotal: number
   delivery_fee: number
   total: number
-  items: OrderItem[]
+  items: OrderItemSnapshot[]
   status: OrderStatus
   status_history?: Array<{ status: OrderStatus; timestamp: string; note?: string }>
   notes?: string
+  fulfillment_type?: FulfillmentType
+  pickup_name?: string
+  pickup_notes?: string
+  customer_note?: string
+  cancel_reason?: string
+  idempotency_key?: string
+  total_items?: number
   created?: string
   updated?: string
   expand?: {
     store_id?: Store
   }
+}
+
+/** Resposta da rota POST /backend/v1/borali/orders. */
+export interface CreateOrderResponse {
+  order: Order
+  idempotent_replay: boolean
 }
 
 export interface AuditLog {

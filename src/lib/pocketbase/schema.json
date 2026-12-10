@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T13:03:06.339Z",
+  "generatedAt": "2026-12-10T13:25:12.455Z",
   "collections": [
     {
       "name": "users",
@@ -637,10 +637,10 @@
       "name": "orders",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id = store_id) || (@request.auth.id != '' && customer_id = @request.auth.id)",
-        "view": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id = store_id) || (@request.auth.id != '' && customer_id = @request.auth.id)",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id = store_id)",
+        "list": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id) || (@request.auth.id != '' && customer_id = @request.auth.id)",
+        "view": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id) || (@request.auth.id != '' && customer_id = @request.auth.id)",
+        "create": "@request.auth.id != '' && @request.body.customer_id = @request.auth.id && @request.body.status = 'awaiting_confirmation' && @request.body.subtotal:changed = false && @request.body.total:changed = false && @request.body.delivery_fee:changed = false",
+        "update": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id && @request.body.status:changed = true && @request.body.subtotal:changed = false && @request.body.total:changed = false && @request.body.delivery_fee:changed = false && @request.body.customer_id:changed = false)",
         "delete": "@request.auth.role = 'admin'"
       },
       "fields": [
@@ -1440,7 +1440,7 @@
         "list": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id)",
         "view": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id)",
         "create": null,
-        "update": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id)",
+        "update": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id && @request.body.delivery_fee:changed = false && @request.body.min_order_value:changed = false && @request.body.free_delivery_min:changed = false)",
         "delete": null
       },
       "fields": [
