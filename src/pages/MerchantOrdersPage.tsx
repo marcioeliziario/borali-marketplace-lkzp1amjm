@@ -38,6 +38,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { CancelReasonDialog } from '@/components/merchant/CancelReasonDialog'
 import { Card, CardContent } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -56,8 +57,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
-import { Label } from '@/components/ui/label'
 
 // ---------------------------------------------------------------------------
 // Painel Operacional do Lojista (Etapa 3) — fila de pedidos por situação.
@@ -133,8 +132,7 @@ export const MerchantOrdersPage: React.FC = () => {
   const [busyId, setBusyId] = useState('')
   const [detailId, setDetailId] = useState('')
   const [reasonFor, setReasonFor] = useState<Order | null>(null)
-  const [reasonText, setReasonText] = useState('')
-  const [reasonError, setReasonError] = useState('')
+  const [cancelFromDetail, setCancelFromDetail] = useState<Order | null>(null)
 
   const load = useCallback(
     async (silent: boolean) => {
@@ -236,17 +234,10 @@ export const MerchantOrdersPage: React.FC = () => {
 
   const openReason = (order: Order) => {
     setReasonFor(order)
-    setReasonText('')
-    setReasonError('')
   }
 
-  const confirmReason = async () => {
+  const confirmReason = async (reason: string) => {
     if (!reasonFor) return
-    const reason = reasonText.trim()
-    if (!reason) {
-      setReasonError('Informe a justificativa — o cancelamento exige motivo.')
-      return
-    }
     await applyStatus(reasonFor, 'cancelled', reason)
     setReasonFor(null)
   }
@@ -407,69 +398,39 @@ export const MerchantOrdersPage: React.FC = () => {
         )}
       </div>
 
-      {/* Justificativa obrigatória para recusa/cancelamento */}
-      <Dialog open={!!reasonFor} onOpenChange={(open) => !open && setReasonFor(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="text-sm">
-              Recusar/cancelar {reasonFor?.order_number}
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              A justificativa é obrigatória e fica registrada no histórico do pedido. O estoque dos
-              itens é restaurado automaticamente.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="cancel-reason" className="text-xs">
-              Justificativa
-            </Label>
-            <Textarea
-              id="cancel-reason"
-              value={reasonText}
-              onChange={(e) => {
-                setReasonText(e.target.value)
-                setReasonError('')
-              }}
-              placeholder="Ex.: Produto em falta no estoque."
-              rows={3}
-              className="text-xs"
-            />
-            {reasonError && <p className="text-[11px] text-red-600">{reasonError}</p>}
-          </div>
-          <DialogFooter className="gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-xs"
-              onClick={() => setReasonFor(null)}
-            >
-              Voltar
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              className="text-xs"
-              disabled={busyId === reasonFor?.id}
-              onClick={confirmReason}
-            >
-              Confirmar cancelamento
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Justificativa obrigatória para recusa/cancelamento (fila e detalhe) */}
+      <CancelReasonDialog
+        open={!!reasonFor}
+        orderNumber={reasonFor?.order_number || ''}
+        busy={busyId === reasonFor?.id}
+        onClose={() => setReasonFor(null)}
+        onConfirm={confirmReason}
+      />
 
-      {/* Detalhe do pedido */}
+      {/* Justificativa do detalhe do pedido (compartilhada com a fila) */}
       <OrderDetailDialog
         orderId={detailId}
         open={!!detailId}
         onClose={() => setDetailId('')}
-        onStatus={(to, reason) => {
+        onRequestCancel={(order) => setCancelFromDetail(order)}
+        onStatus={async (to, reason) => {
           const order = orders.find((o) => o.id === detailId)
           if (order) {
             setDetailId('')
-            if (reason !== undefined) applyStatus(order, to, reason)
-            else applyStatus(order, to)
+            await applyStatus(order, to, reason)
           }
+        }}
+      />
+      <CancelReasonDialog
+        open={!!cancelFromDetail}
+        orderNumber={cancelFromDetail?.order_number || ''}
+        busy={busyId === cancelFromDetail?.id}
+        onClose={() => setCancelFromDetail(null)}
+        onConfirm={async (reason) => {
+          const order = cancelFromDetail
+          setCancelFromDetail(null)
+          setDetailId('')
+          if (order) await applyStatus(order, 'cancelled', reason)
         }}
       />
     </div>
@@ -574,7 +535,8 @@ const OrderDetailDialog: React.FC<{
   open: boolean
   onClose: () => void
   onStatus: (to: OrderStatus, reason?: string) => void
-}> = ({ orderId, open, onClose, onStatus }) => {
+  onRequestCancel: (order: Order) => void
+}> = ({ orderId, open, onClose, onStatus, onRequestCancel }) => {
   const [order, setOrder] = useState<Order | null>(null)
   const [history, setHistory] = useState<Awaited<ReturnType<typeof getOrderStatusHistory>>>([])
   const [loading, setLoading] = useState(false)
@@ -814,7 +776,7 @@ const OrderDetailDialog: React.FC<{
                       variant="ghost"
                       size="sm"
                       className="text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
-                      onClick={() => onStatus('cancelled', '')}
+                      onClick={() => onRequestCancel(order)}
                     >
                       <XCircle className="w-3.5 h-3.5 mr-1" />
                       {order.status === 'awaiting_confirmation' ? 'Recusar' : 'Cancelar'}
