@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T12:38:46.890Z",
+  "generatedAt": "2026-12-10T13:03:06.339Z",
   "collections": [
     {
       "name": "users",
@@ -29,31 +29,21 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         },
         {
           "name": "role",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": [
-            "admin",
-            "merchant",
-            "delivery",
-            "customer"
-          ]
+          "selectValues": ["admin", "merchant", "delivery", "customer"]
         },
         {
           "name": "phone",
@@ -119,24 +109,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_cities_slug ON cities (slug)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX idx_cities_slug ON cities (slug)"]
     },
     {
       "name": "categories",
@@ -190,24 +173,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_categories_slug ON categories (slug)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX idx_categories_slug ON categories (slug)"]
     },
     {
       "name": "stores",
@@ -317,12 +293,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": [
-            "pending",
-            "approved",
-            "rejected",
-            "suspended"
-          ]
+          "selectValues": ["pending", "approved", "rejected", "suspended"]
         },
         {
           "name": "is_active",
@@ -347,12 +318,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": [
-            "fixed",
-            "neighborhood",
-            "free",
-            "pickup_only"
-          ]
+          "selectValues": ["fixed", "neighborhood", "free", "pickup_only"]
         },
         {
           "name": "delivery_fee",
@@ -395,24 +361,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_stores_city_slug ON stores (city_id, slug)"
-      ]
+      "indexes": ["CREATE UNIQUE INDEX idx_stores_city_slug ON stores (city_id, slug)"]
     },
     {
       "name": "products",
@@ -543,31 +502,21 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": [
-            "active",
-            "inactive",
-            "draft",
-            "archived"
-          ]
+          "selectValues": ["active", "inactive", "draft", "archived"]
         },
         {
           "name": "created",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         },
         {
           "name": "description_full",
@@ -738,11 +687,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": [
-            "pix",
-            "cash",
-            "card_on_delivery"
-          ]
+          "selectValues": ["pix", "cash", "card_on_delivery", "card_online", "wallet"]
         },
         {
           "name": "subtotal",
@@ -800,24 +745,64 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "fulfillment_type",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["delivery", "pickup"]
+        },
+        {
+          "name": "pickup_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pickup_notes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "customer_note",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cancel_reason",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "idempotency_key",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_items",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE UNIQUE INDEX idx_orders_number ON orders (order_number)",
-        "CREATE INDEX idx_orders_store ON orders (store_id)"
+        "CREATE INDEX idx_orders_store ON orders (store_id)",
+        "CREATE UNIQUE INDEX `idx_orders_store_idem` ON `orders` (store_id + idempotency_key)",
+        "CREATE INDEX `idx_orders_customer` ON `orders` (customer_id)"
       ]
     },
     {
@@ -879,24 +864,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE INDEX idx_audit_created ON audit_log (created DESC)"
-      ]
+      "indexes": ["CREATE INDEX idx_audit_created ON audit_log (created DESC)"]
     },
     {
       "name": "store_categories",
@@ -939,24 +917,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE INDEX idx_storecat_store ON store_categories (store_id)"
-      ]
+      "indexes": ["CREATE INDEX idx_storecat_store ON store_categories (store_id)"]
     },
     {
       "name": "stock_movements",
@@ -1018,9 +989,7 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         }
       ],
       "indexes": [
@@ -1123,24 +1092,17 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
-      "indexes": [
-        "CREATE INDEX `idx_customer_addresses_user` ON `customer_addresses` (user_id)"
-      ]
+      "indexes": ["CREATE INDEX `idx_customer_addresses_user` ON `customer_addresses` (user_id)"]
     },
     {
       "name": "merchant_dues",
@@ -1189,12 +1151,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": [
-            "pix",
-            "dinheiro",
-            "transferencia",
-            "outro"
-          ]
+          "selectValues": ["pix", "dinheiro", "transferencia", "outro"]
         },
         {
           "name": "payment_note",
@@ -1213,14 +1170,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": [
-            "a_pagar",
-            "paga",
-            "vencida",
-            "carencia",
-            "bloqueada",
-            "isenta"
-          ]
+          "selectValues": ["a_pagar", "paga", "vencida", "carencia", "bloqueada", "isenta"]
         },
         {
           "name": "is_exempt",
@@ -1245,19 +1195,14 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate"
-          ]
+          "autodateTriggers": ["onCreate"]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": [
-            "onCreate",
-            "onUpdate"
-          ]
+          "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
       "indexes": [
@@ -1265,6 +1210,329 @@
         "CREATE INDEX idx_dues_store ON merchant_dues (store_id)",
         "CREATE INDEX idx_dues_status ON merchant_dues (status)"
       ]
+    },
+    {
+      "name": "order_items",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id) || (@request.auth.id != '' && order_id.customer_id = @request.auth.id)",
+        "view": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id) || (@request.auth.id != '' && order_id.customer_id = @request.auth.id)",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "order_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "orders"
+        },
+        {
+          "name": "store_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "stores"
+        },
+        {
+          "name": "product_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "products"
+        },
+        {
+          "name": "product_name",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "product_image_url",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "unit",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "variation_key",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "variation_name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "complement_ids",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "complement_names",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "complement_extra",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "variation_price",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "quantity",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "unit_price",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_price",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "line_note",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_order_items_order ON order_items (order_id)",
+        "CREATE INDEX idx_order_items_store ON order_items (store_id)",
+        "CREATE INDEX idx_order_items_product ON order_items (product_id)"
+      ]
+    },
+    {
+      "name": "order_status_history",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = order_id.store_id) || (@request.auth.id != '' && order_id.customer_id = @request.auth.id)",
+        "view": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = order_id.store_id) || (@request.auth.id != '' && order_id.customer_id = @request.auth.id)",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "order_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "orders"
+        },
+        {
+          "name": "store_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "stores"
+        },
+        {
+          "name": "from_status",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "to_status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "awaiting_confirmation",
+            "confirmed",
+            "preparing",
+            "ready_for_pickup",
+            "out_for_delivery",
+            "delivered",
+            "cancelled"
+          ]
+        },
+        {
+          "name": "changed_by_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "changed_by_email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "changed_by_role",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_order_status_history_order ON order_status_history (order_id)",
+        "CREATE INDEX idx_order_status_history_store ON order_status_history (store_id)"
+      ]
+    },
+    {
+      "name": "store_settings",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id)",
+        "view": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id)",
+        "create": null,
+        "update": "@request.auth.role = 'admin' || (@request.auth.role = 'merchant' && @request.auth.store_id != '' && @request.auth.store_id = store_id)",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "store_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "stores"
+        },
+        {
+          "name": "delivery_enabled",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pickup_enabled",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "delivery_fee",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "free_delivery_min",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "min_order_value",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "accepts_pix",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "accepts_cash",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "accepts_card_on_delivery",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "accepts_card_online",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "opening_hours",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estimated_time",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE UNIQUE INDEX idx_store_settings_store ON store_settings (store_id)"]
     }
   ]
 }
