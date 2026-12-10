@@ -9,6 +9,7 @@ import {
   Store,
   Compass,
   LogOut,
+  Package,
   Sparkles,
 } from 'lucide-react'
 import { BoraliLogo } from '@/components/brand/BoraliLogo'
@@ -190,6 +191,14 @@ export const Header: React.FC = () => {
                 >
                   <MapPin className="w-4 h-4 mr-2" />
                   <span>Meus Endereços</span>
+                </DropdownMenuItem>
+
+                <DropdownMenuItem
+                  onClick={() => navigate(`/${selectedCity?.slug || 'obidos'}/pedidos`)}
+                  className="cursor-pointer"
+                >
+                  <Package className="w-4 h-4 mr-2" />
+                  <span>Meus Pedidos</span>
                 </DropdownMenuItem>
 
                 <DropdownMenuSeparator />

@@ -1,13 +1,12 @@
 import React from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Home, Search, ShoppingBag, User } from 'lucide-react'
+import { Home, Package, Search, User } from 'lucide-react'
 import { useCity } from '@/contexts/CityContext'
 import { useCart } from '@/contexts/CartContext'
 
 export const MobileNav: React.FC = () => {
   const location = useLocation()
   const { selectedCity } = useCity()
-  const { totalCount } = useCart()
 
   const citySlug = selectedCity?.slug || 'obidos'
 
@@ -29,10 +28,9 @@ export const MobileNav: React.FC = () => {
     },
     {
       label: 'Pedidos',
-      path: '/pedidos',
-      icon: ShoppingBag,
-      badge: totalCount > 0 ? totalCount : undefined,
-      isActive: location.pathname === '/pedidos' || location.pathname === '/carrinho',
+      path: `/${citySlug}/pedidos`,
+      icon: Package,
+      isActive: location.pathname.startsWith(`/${citySlug}/pedidos`),
     },
     {
       label: 'Perfil',
@@ -62,14 +60,7 @@ export const MobileNav: React.FC = () => {
                 active ? 'text-[#1754AE] font-semibold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              <div className="relative">
-                <Icon className={`w-5 h-5 ${active ? 'stroke-[2.5]' : 'stroke-2'}`} />
-                {item.badge !== undefined && (
-                  <span className="absolute -top-1.5 -right-2.5 bg-[#E63239] text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center animate-pulse">
-                    {item.badge}
-                  </span>
-                )}
-              </div>
+              <Icon className={`w-5 h-5 ${active ? 'stroke-[2.5]' : 'stroke-2'}`} />
               <span className="text-[11px] mt-0.5">{item.label}</span>
               {active && <span className="w-4 h-1 bg-[#1754AE] rounded-full mt-0.5" />}
             </Link>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, KeyRound, LogOut, MapPin, Save, UserRound } from 'lucide-react'
+import { ArrowLeft, KeyRound, LogOut, MapPin, Save, ShoppingBag, UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -28,6 +28,7 @@ export const AccountPage: React.FC = () => {
   const citySlug = routeCitySlug || 'obidos'
   const homePath = `/${citySlug}`
   const addressesPath = `/${citySlug}/enderecos`
+  const ordersPath = `/${citySlug}/pedidos`
 
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
@@ -172,6 +173,21 @@ export const AccountPage: React.FC = () => {
               <Link to={addressesPath}>
                 <MapPin className="h-4 w-4" />
                 Gerenciar endereços
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card className="mt-4 border-slate-200">
+          <CardHeader>
+            <CardTitle>Pedidos</CardTitle>
+            <CardDescription>Acompanhe o status e o histórico dos seus pedidos.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button variant="outline" asChild>
+              <Link to={ordersPath}>
+                <ShoppingBag className="h-4 w-4" />
+                Meus pedidos
               </Link>
             </Button>
           </CardContent>

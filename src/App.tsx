@@ -15,6 +15,8 @@ import ProfilePage from './pages/ProfilePage'
 import NotFound from './pages/NotFound'
 import AccountPage from './pages/AccountPage'
 import AccountAddressesPage from './pages/AccountAddressesPage'
+import MyOrdersPage from './pages/MyOrdersPage'
+import OrderDetailPage from './pages/OrderDetailPage'
 import { PasswordPage } from './pages/PasswordPage'
 import { AuthProvider } from './contexts/AuthContext'
 import { CityProvider } from './contexts/CityContext'
@@ -48,6 +50,8 @@ const App = () => (
                   element={<PasswordPage mode="reset" />}
                 />
                 <Route path="/:citySlug/enderecos" element={<AccountAddressesPage />} />
+                <Route path="/:citySlug/pedidos" element={<MyOrdersPage />} />
+                <Route path="/:citySlug/pedidos/:orderId" element={<OrderDetailPage />} />
 
                 {/* Loja Virtual no formato /cidade/estabelecimento */}
                 <Route path="/:citySlug/:storeSlug" element={<StoreFront />} />
