@@ -384,7 +384,7 @@ async function main() {
     const dueDate = d.ymd(d.minusDays(2)) + ' 12:00:00.000Z'
     const due = await fixtures.createDue(adminToken, store.id, {
       reference_month: '2099-03',
-      status: 'pendente',
+      status: 'a_pagar',
       amount: 50,
       due_date: dueDate,
     })
@@ -401,7 +401,7 @@ async function main() {
     const dueDate = d.ymd(d.minusDays(4)) + ' 12:00:00.000Z'
     const due = await fixtures.createDue(adminToken, store.id, {
       reference_month: '2099-04',
-      status: 'pendente',
+      status: 'a_pagar',
       amount: 50,
       due_date: dueDate,
     })

@@ -184,10 +184,11 @@ onRecordCreateRequest((e) => {
 
 onRecordUpdateRequest((e) => {
   const info = e.requestInfo() // MÉTODO do RequestEvent (PB v0.36+)
-  const auth = (info && info.auth) || null
+  const auth = e.auth || (info && info.auth) || null
   const role = auth ? auth.getString('role') : ''
+  const isSuperuser = typeof e.hasSuperuserAuth === 'function' && e.hasSuperuserAuth()
 
-  if (role !== 'admin') {
+  if (role !== 'admin' && !isSuperuser) {
     return e.json(403, { code: 403, message: 'Apenas admin altera mensalidades.' })
   }
 
