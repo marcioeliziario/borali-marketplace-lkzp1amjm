@@ -68,7 +68,7 @@ interface AdminShellProps {
 }
 
 export const AdminShell: React.FC<AdminShellProps> = ({ children }) => {
-  const { user, logout, isLoading } = useAuth()
+  const { user, logout, isLoading, isAdmin } = useAuth()
   const navigate = useNavigate()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -81,6 +81,13 @@ export const AdminShell: React.FC<AdminShellProps> = ({ children }) => {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
+
+  // A rota do shell fica fora do Layout do marketplace, então a proteção
+  // precisa existir aqui. Sem ela, visitantes e lojistas poderiam renderizar
+  // a central administrativa antes de qualquer regra do painel.
+  useEffect(() => {
+    if (!isLoading && (!user || !isAdmin)) navigate('/login', { replace: true })
+  }, [isLoading, isAdmin, user, navigate])
 
   const handleLogout = () => {
     logout()
@@ -167,7 +174,9 @@ export const AdminShell: React.FC<AdminShellProps> = ({ children }) => {
     </div>
   )
 
-  const name = user?.name || user?.email.split('@')[0] || 'Administrador'
+  if (isLoading || !user || !isAdmin) return null
+
+  const name = user.name || user.email.split('@')[0] || 'Administrador'
   const email = user?.email || ''
 
   return (

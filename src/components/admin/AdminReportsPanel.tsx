@@ -112,9 +112,13 @@ export const AdminReportsPanel: React.FC<ReportsProps> = ({ orders, stores, citi
     [dues, storeById, cityId],
   )
 
-  const completed = realOrders.filter((o) => o.status === 'delivered' || o.status === 'completed')
-  const canceled = realOrders.filter((o) => o.status === 'canceled')
-  const open = realOrders.filter((o) => !['delivered', 'completed', 'canceled'].includes(o.status))
+  // `delivered`/`cancelled` are the current backend values. Keep the legacy
+  // spellings readable for old records returned by an already populated API.
+  const completed = realOrders.filter((o) => ['delivered', 'completed'].includes(String(o.status)))
+  const canceled = realOrders.filter((o) => ['cancelled', 'canceled'].includes(String(o.status)))
+  const open = realOrders.filter(
+    (o) => !['delivered', 'completed', 'cancelled', 'canceled'].includes(String(o.status)),
+  )
   const gmv = completed.reduce((sum, o) => sum + (o.total || 0), 0)
   const pendingDues = realDues.filter((d) => d.status === 'pending' || d.status === 'late')
   const paidDues = realDues.filter((d) => d.status === 'paid')
@@ -158,7 +162,7 @@ export const AdminReportsPanel: React.FC<ReportsProps> = ({ orders, stores, citi
     for (const o of realOrders) {
       const st = o.expand?.store_id || storeById.get(o.store_id)
       const row = st ? map.get(st.city_id) : undefined
-      if (row && (o.status === 'delivered' || o.status === 'completed')) {
+      if (row && ['delivered', 'completed'].includes(String(o.status))) {
         row.orders += 1
         row.total += o.total || 0
       }
