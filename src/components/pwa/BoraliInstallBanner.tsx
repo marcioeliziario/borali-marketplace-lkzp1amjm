@@ -86,7 +86,7 @@ export const BoraliInstallBanner = () => {
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <img
-            src="/icons/icon-192.png"
+            src="/icons/icon-512.svg"
             alt=""
             width={40}
             height={40}

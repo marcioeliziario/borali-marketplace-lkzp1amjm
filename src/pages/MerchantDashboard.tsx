@@ -34,6 +34,7 @@ import { StoreSettingsCenter } from '@/components/merchant/StoreSettingsCenter'
 import { MerchantOnboarding } from '@/components/merchant/MerchantOnboarding'
 import MerchantNotificationBar from '@/components/merchant/MerchantNotificationBar'
 import { useMerchantNotifications } from '@/hooks/useMerchantNotifications'
+import { useMerchantOnboardingPWA } from '@/hooks/useMerchantOnboardingPWA'
 import pb from '@/lib/pocketbase/client'
 import {
   Dialog,
