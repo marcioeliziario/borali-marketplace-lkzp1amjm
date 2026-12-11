@@ -124,8 +124,8 @@ export const CityBanner: React.FC<CityBannerProps> = ({
         )}
       />
 
-      <div className="relative z-10 max-w-7xl mx-auto px-4 py-12 sm:py-16 md:py-24">
-        <div className="max-w-2xl space-y-4 text-white">
+      <div className="relative z-10 max-w-7xl mx-auto px-4 py-5 md:py-10">
+        <div className="max-w-2xl space-y-3 md:space-y-4 text-white">
           {theme.regionLabel && (
             <div className="inline-flex items-center gap-2 bg-white/10 backdrop-blur-md px-3 py-1 rounded-full text-xs font-medium text-white/90">
               <span className="w-2 h-2 rounded-full bg-[#E63239] motion-safe:animate-pulse" />
