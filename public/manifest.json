@@ -8,19 +8,11 @@
   "start_url": "/obidos",
   "scope": "/",
   "display": "standalone",
-  "display_override": [
-    "standalone",
-    "minimal-ui",
-    "browser"
-  ],
+  "display_override": ["standalone", "minimal-ui", "browser"],
   "orientation": "portrait",
   "background_color": "#F5F7FA",
   "theme_color": "#1754AE",
-  "categories": [
-    "shopping",
-    "food",
-    "business"
-  ],
+  "categories": ["shopping", "food", "business"],
   "icons": [
     {
       "src": "/icons/icon-512.svg",

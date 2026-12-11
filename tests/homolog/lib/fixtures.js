@@ -27,7 +27,10 @@ async function firstByFilter(adminToken, collection, filter) {
 async function create(adminToken, collection, body) {
   const res = await admin('POST', '/api/collections/' + collection + '/records', adminToken, body)
   if (res.status !== 200 && res.status !== 201) {
-    throw new Error('criar ' + collection + ' falhou (' + res.status + '): ' + res.error + ' ' + JSON.stringify(res.data?.data))
+    throw new Error(
+      'criar ' + collection + ' falhou (' + res.status + '): ' +
+        res.error + ' ' + JSON.stringify(res.data),
+    )
   }
   return res.data
 }
@@ -87,6 +90,8 @@ async function cleanup(adminToken, tag) {
       await admin('DELETE', '/api/collections/orders/records/' + o.id, adminToken)
     }
 
+    // Movimentos manuais não têm order_id; remova o histórico da loja antes
+    // de excluir os produtos sintéticos.
     await wipe(adminToken, 'stock_movements', "store_id = '" + storeId + "'")
     await wipe(adminToken, 'merchant_dues', "store_id = '" + storeId + "'")
     await wipe(adminToken, 'store_settings', "store_id = '" + storeId + "'")
@@ -96,6 +101,8 @@ async function cleanup(adminToken, tag) {
 
   // 2) usuários sintéticos (por email)
   await wipe(adminToken, 'users', "email ~ '" + like + "'")
+  // cidades e categorias não são alcançadas pela exclusão em cascata das
+  // lojas; remova-as explicitamente para que cada rodada seja descartável.
   await wipe(adminToken, 'categories', "slug ~ '" + like + "'")
   await wipe(adminToken, 'cities', "slug ~ '" + like + "'")
 }
@@ -124,9 +131,22 @@ async function setup(adminToken, tag) {
   // cidade + categoria sintéticas (idempotente: reusa se existir)
   const tagName = 'HMLG-EXT-' + tag
   let city = await firstByFilter(adminToken, 'cities', "name = '" + tagName + "'")
-  if (!city) city = await create(adminToken, 'cities', { name: tagName, slug: slug('city'), state: 'PA', is_active: true })
+  if (!city)
+    city = await create(adminToken, 'cities', {
+      name: tagName,
+      state: 'PA',
+      slug: slug('cidade'),
+      is_active: true,
+      is_pilot: false,
+      status: 'active',
+    })
   let category = await firstByFilter(adminToken, 'categories', "name = '" + tagName + "'")
-  if (!category) category = await create(adminToken, 'categories', { name: tagName, slug: slug('category'), is_active: true })
+  if (!category)
+    category = await create(adminToken, 'categories', {
+      name: tagName,
+      slug: slug('categoria'),
+      is_active: true,
+    })
 
   // usuários: cliente 1, cliente 2, lojista
   const password = 'Hmlg' + suffix + '!23'
@@ -173,8 +193,20 @@ async function setup(adminToken, tag) {
     accepts_card_online: false,
   })
 
-  const linked = await admin('PATCH', '/api/collections/users/records/' + merchant.id, adminToken, { store_id: store.id })
-  if (linked.status !== 200) throw new Error('Falha ao vincular lojista sintético: ' + linked.error)
+  // A relação comercial também precisa estar no perfil do lojista. O
+  // PocketBase não deriva users.store_id de stores.owner_id, e as regras de
+  // isolamento usam o store_id presente no token autenticado.
+  const merchantWithStore = await admin(
+    'PATCH',
+    '/api/collections/users/records/' + merchant.id,
+    adminToken,
+    { store_id: store.id },
+  )
+  if (merchantWithStore.status !== 200) {
+    throw new Error(
+      'associar lojista à loja falhou (' + merchantWithStore.status + '): ' + merchantWithStore.error,
+    )
+  }
 
   // store_settings exigidos pelo hook orders.pb.js
   const settings = await create(adminToken, 'store_settings', {
@@ -255,7 +287,7 @@ async function setup(adminToken, tag) {
     category,
     customer1,
     customer2,
-    merchant,
+    merchant: merchantWithStore.data,
     store,
     settings,
     products,
@@ -270,6 +302,7 @@ async function createDue(adminToken, storeId, fields) {
     store_id: storeId,
     reference_month: fields.reference_month,
     status: fields.status,
+    is_exempt: fields.is_exempt === true,
     amount: fields.amount != null ? fields.amount : 50,
     due_date: fields.due_date,
     ...(fields.paid_at ? { paid_at: fields.paid_at } : {}),
@@ -279,7 +312,7 @@ async function createDue(adminToken, storeId, fields) {
 /** Atualiza uma mensalidade (ex.: marcar como paga). */
 async function patchDue(adminToken, dueId, fields) {
   const res = await admin('PATCH', '/api/collections/merchant_dues/records/' + dueId, adminToken, fields)
-  if (res.status !== 200) throw new Error('patch merchant_dues falhou: ' + res.error + ' ' + JSON.stringify(res.data?.data))
+  if (res.status !== 200) throw new Error('patch merchant_dues falhou: ' + res.error)
   return res.data
 }
 

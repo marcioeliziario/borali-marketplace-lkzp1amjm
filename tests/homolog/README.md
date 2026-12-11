@@ -1,6 +1,6 @@
 # Suíte de Homologação Externa — Backend de Pedidos do Borali
 
-Suíte de testes de integração **externa** (HTTP puro, `fetch` nativo do Node ≥ 18) que valida os 13 verificações nos cenários C1–C12 do backend de pedidos contra um PocketBase **local e descartável**.
+Suíte de testes de integração **externa** (HTTP puro, `fetch` nativo do Node ≥ 18) que valida 17 verificações nos cenários C1–C15 do backend de pedidos contra um PocketBase **local e descartável**.
 
 > **Importante:** o PocketBase local é descartável e **NÃO tem acesso aos dados de produção**. Nunca aponte `PB_URL` para o Skip Cloud ou qualquer instância real.
 
@@ -18,8 +18,11 @@ Suíte de testes de integração **externa** (HTTP puro, `fetch` nativo do Node 
 | C8 | Restauração de estoque em cancelamentos |
 | C9 | Bloqueio de acesso direto indevido (API da coleção, PATCH de cliente, rota anônima) |
 | C10 | Reativação comercial após pagamento da mensalidade |
-| C11a/b | Carência de três dias (vencida há 2 dias → aceito; há 4 dias → 403, fuso America/Santarem) |
+| C11a/b/c | Carência de três dias (vencida há 2 dias → aceito; há 4 dias → 403; isenta vencida → aceita, fuso America/Santarem) |
 | C12 | Prevenção de restauração duplicada de estoque |
+| C13 | Rollback integral quando um item falha |
+| C14 | Cancelamento concorrente: uma restauração e uma transição |
+| C15 | Ajuste manual concorrente sem perda de estoque |
 
 Cada cenário imprime `PASS` ou `FAIL` individual com **evidência** (status HTTP, valores esperados vs recebidos) e a suíte termina com exit code `0` (tudo PASS) ou `1` (algum FAIL).
 
@@ -39,7 +42,7 @@ unzip pocketbase_0.36.0_linux_amd64.zip
 
 ### 2. Preparar as migrações e um banco descartável
 
-A preparação copia as migrações para um diretório temporário, preserva o schema e omite a carga de dados piloto de 0004, 0005 e 0006. Nenhuma migração histórica do repositório é reescrita.
+A preparação copia as migrações para um diretório temporário. As migrações 0004, 0005 e 0006 preservam seus números, mas são fronteiras no-op: os dados piloto ficam no seed opt-in e nenhuma migração histórica do repositório é reescrita.
 
 ```bash
 PB_DATA=$(mktemp -d)
@@ -58,7 +61,7 @@ Execute o comando `serve` em segundo plano ou mantenha os mesmos valores de ambi
 
 ### 4. Popular, executar e limpar
 
-A suíte cuida de tudo automaticamente: cria fixtures sintéticos (usuários cliente/lojista, loja aprovada, `store_settings`, produtos com estoque, mensalidades) via **admin API HTTP**, executa as 13 verificações e **remove todos os registros sintéticos no teardown** (cleanup verificável — nada além do prefixo `hmlgext-` é tocado).
+A suíte cuida de tudo automaticamente: cria fixtures sintéticos (usuários cliente/lojista, loja aprovada, `store_settings`, produtos com estoque, mensalidades) via **admin API HTTP**, executa as 17 verificações e **remove todos os registros sintéticos no teardown** (cleanup verificável — nada além do prefixo `hmlgext-` é tocado).
 
 ```bash
 node tests/homolog/run.js
@@ -79,7 +82,7 @@ Com o preview em execução e as mesmas variáveis de ambiente do PocketBase, ro
 [PASS] C1 — Recálculo server-side: valores do cliente são IGNORADOS
        evidência: HTTP 200 | enviado 0.01/0/0.01 e status=delivered → gravado subtotal=8 fee=7.5 total=15.5 status=awaiting_confirmation
 ...
-RESUMO: 13/13 cenários PASS
+RESUMO: 17/17 cenários PASS
 ```
 
 ## Notas

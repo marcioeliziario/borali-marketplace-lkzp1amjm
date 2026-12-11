@@ -88,7 +88,7 @@ try {
       await page.getByText(/Rua da Homologação/).waitFor()
       await page.getByText('Pix (direto ao estabelecimento)', { exact: true }).click()
       await page.getByRole('button', { name: 'Revisar e confirmar pedido' }).click()
-      await page.getByText('Homologação em andamento:', { exact: true }).waitFor()
+      await page.getByText('A confirmação de pedidos está temporariamente indisponível.', { exact: false }).waitFor()
       assert.deepEqual(webOrders, [])
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
 

@@ -325,9 +325,11 @@ export async function refreshStore(): Promise<void> {
     if (generation !== refreshGeneration) return
     list.forEach((o) => alertedIds.add(o.id)) // conhecidos → dedupe de som
     // Um snapshot iniciado antes do evento não pode desfazer o pedido recebido por SSE.
-    orders = orders.reduce((snapshot, order) => (
-      before.get(order.id) === order ? snapshot : mergeOrder(snapshot, order)
-    ), list)
+    orders = orders.reduce(
+      (snapshot, order) =>
+        before.get(order.id) === order ? snapshot : mergeOrder(snapshot, order),
+      list,
+    )
   } finally {
     if (generation === refreshGeneration) {
       loading = false

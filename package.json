@@ -14,8 +14,9 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "preview": "vite preview",
-    "test": "echo \"there are no tests for this project\" && exit 0",
-    "test:watch": "echo \"there are no tests for this project\" && exit 0"
+    "test": "node tests/notifications/run.js && node tests/pwa/run.js",
+    "test:homologation": "node tests/homolog/run.js",
+    "test:browser": "node tests/browser/run.js"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",

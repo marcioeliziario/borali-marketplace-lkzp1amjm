@@ -172,48 +172,93 @@ routerAdd(
       throw new BadRequestError('Informe produto e quantidade (diferente de zero).')
     }
 
-    const productsCol = e.app.findCollectionByNameOrId('products')
-    let rec
+    // A leitura e a gravação precisam ocorrer na mesma transação. A versão
+    // anterior lia o estoque fora de uma transação, então dois ajustes
+    // simultâneos podiam sobrescrever o mesmo valor (lost update).
+    let result = 0
+    let productName = ''
+    let productUnit = ''
+    let storeId = ''
+    e.app.runInTransaction((txApp) => {
+      const productsCol = txApp.findCollectionByNameOrId('products')
+      let rec
+      try {
+        rec = txApp.findRecordById(productsCol, productId)
+      } catch (_) {
+        throw new NotFoundError('Produto não encontrado.')
+      }
+
+      // Isolamento entre estabelecimentos
+      if (auth.get('role') !== 'admin' && rec.get('store_id') !== auth.get('store_id')) {
+        throw new ForbiddenError(
+          'Acesso negado: o produto pertence a outro estabelecimento. Operação registrada.',
+        )
+      }
+      if (rec.get('track_stock') === false) {
+        throw new BadRequestError('Este produto é sob encomenda e não controla estoque.')
+      }
+
+      const current = Number(rec.get('stock') ?? 0)
+      result = current + delta
+      if (result < 0) {
+        throw new BadRequestError(
+          'Estoque não pode ficar negativo. Saída máxima: ' +
+            current +
+            ' ' +
+            (rec.get('unit') || 'un'),
+        )
+      }
+
+      productName = rec.get('name')
+      productUnit = rec.get('unit')
+      storeId = rec.get('store_id')
+      rec.set('stock', result)
+      txApp.save(rec)
+    })
+
+    // onRecordAfterUpdateSuccess grava uma movimentação genérica depois do
+    // save do produto. Reaproveite essa linha para o ajuste manual, depois
+    // que a transação terminar, substituindo motivo/usuário em vez de criar
+    // uma segunda linha. Se o hook genérico não estiver carregado, crie a
+    // movimentação manual como fallback.
+    let movementReused = false
     try {
-      rec = e.app.findRecordById(productsCol, productId)
-    } catch (_) {
-      throw new NotFoundError('Produto não encontrado.')
-    }
-
-    // Isolamento entre estabelecimentos
-    if (auth.get('role') !== 'admin' && rec.get('store_id') !== auth.get('store_id')) {
-      throw new ForbiddenError(
-        'Acesso negado: o produto pertence a outro estabelecimento. Operação registrada.',
+      const movementRows = e.app.findRecordsByFilter(
+        'stock_movements',
+        "product_id = '" +
+          String(productId).replace(/\\/g, '\\\\').replace(/'/g, "\\'") +
+          "' && delta = " +
+          String(delta) +
+          ' && result_stock = ' +
+          String(result) +
+          " && reason = 'Ajuste manual: " +
+          (delta > 0 ? 'entrada' : 'saída') +
+          "'",
+        '-created',
+        1,
+        0,
+        null,
       )
-    }
-    if (rec.get('track_stock') === false) {
-      throw new BadRequestError('Este produto é sob encomenda e não controla estoque.')
-    }
-
-    const current = Number(rec.get('stock') ?? 0)
-    const result = current + delta
-    if (result < 0) {
-      throw new BadRequestError(
-        'Estoque não pode ficar negativo. Saída máxima: ' +
-          current +
-          ' ' +
-          (rec.get('unit') || 'un'),
-      )
-    }
-
-    rec.set('stock', result)
-    e.app.save(rec)
-
-    try {
-      const mv = new Record(e.app.findCollectionByNameOrId('stock_movements'))
-      mv.set('store_id', rec.get('store_id'))
-      mv.set('product_id', rec.get('id'))
-      mv.set('delta', delta)
-      mv.set('result_stock', result)
-      mv.set('reason', reason)
-      mv.set('user_email', auth.get('email'))
-      e.app.save(mv)
+      const generic = movementRows && movementRows.length ? movementRows[0] : null
+      if (generic) {
+        generic.set('reason', reason)
+        generic.set('user_email', auth.get('email'))
+        e.app.save(generic)
+        movementReused = true
+      }
     } catch (_) {}
+    if (!movementReused) {
+      try {
+        const mv = new Record(e.app.findCollectionByNameOrId('stock_movements'))
+        mv.set('store_id', storeId)
+        mv.set('product_id', productId)
+        mv.set('delta', delta)
+        mv.set('result_stock', result)
+        mv.set('reason', reason)
+        mv.set('user_email', auth.get('email'))
+        e.app.save(mv)
+      } catch (_) {}
+    }
 
     try {
       const log = new Record(e.app.findCollectionByNameOrId('audit_log'))
@@ -222,16 +267,16 @@ routerAdd(
       log.set('user_role', auth.get('role'))
       log.set('action', 'stock.adjusted')
       log.set('resource', 'stock_movements')
-      log.set('resource_id', rec.get('id'))
-      log.set('details', JSON.stringify({ delta, result, reason, store_id: rec.get('store_id') }))
+      log.set('resource_id', productId)
+      log.set('details', JSON.stringify({ delta, result, reason, store_id: storeId }))
       e.app.save(log)
     } catch (_) {}
 
     return e.json(200, {
-      id: rec.get('id'),
-      name: rec.get('name'),
+      id: productId,
+      name: productName,
       stock: result,
-      unit: rec.get('unit'),
+      unit: productUnit,
     })
   },
   $apis.requireAuth(),
@@ -330,16 +375,40 @@ onRecordAfterUpdateSuccess((e) => {
 
     if ((trackStock === undefined || trackStock) && newStock !== oldStock) {
       const delta = newStock - oldStock
+      // Pedido e cancelamento criam sua movimentação com order_id dentro da
+      // mesma transação antes de salvar o produto. Não acrescente uma segunda
+      // linha genérica de "ajuste manual" para essas alterações comerciais.
+      let orderMovement = false
       try {
-        const mv = new Record(e.app.findCollectionByNameOrId('stock_movements'))
-        mv.set('store_id', after.get('store_id'))
-        mv.set('product_id', after.get('id'))
-        mv.set('delta', delta)
-        mv.set('result_stock', newStock)
-        mv.set('reason', delta > 0 ? 'Ajuste manual: entrada' : 'Ajuste manual: saída')
-        mv.set('user_email', e.auth ? e.auth.get('email') : 'sistema')
-        e.app.save(mv)
+        const escapedProduct = String(after.get('id')).replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+        const rows = e.app.findRecordsByFilter(
+          'stock_movements',
+          "product_id = '" +
+            escapedProduct +
+            "' && delta = " +
+            String(delta) +
+            ' && result_stock = ' +
+            String(newStock) +
+            " && order_id != ''",
+          '-created',
+          1,
+          0,
+          null,
+        )
+        orderMovement = !!(rows && rows.length)
       } catch (_) {}
+      if (!orderMovement) {
+        try {
+          const mv = new Record(e.app.findCollectionByNameOrId('stock_movements'))
+          mv.set('store_id', after.get('store_id'))
+          mv.set('product_id', after.get('id'))
+          mv.set('delta', delta)
+          mv.set('result_stock', newStock)
+          mv.set('reason', delta > 0 ? 'Ajuste manual: entrada' : 'Ajuste manual: saída')
+          mv.set('user_email', e.auth ? e.auth.get('email') : 'sistema')
+          e.app.save(mv)
+        } catch (_) {}
+      }
     }
 
     // Auditoria de alterações relevantes

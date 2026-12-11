@@ -30,7 +30,7 @@ routerAdd(
   'POST',
   '/backend/v1/borali/orders',
   (e) => {
-    const info = typeof e.requestInfo === 'function' ? e.requestInfo() : e.requestInfo
+    const info = e.requestInfo() // MÉTODO do RequestEvent (PB v0.36+)
     // Neste JSVM o token autentica (requireAuth passa, auth-refresh = 200), mas
     // info.auth chega VAZIO no handler — usar e.auth como fonte primária.
     const auth = e.auth || (info && info.auth) || null
@@ -39,9 +39,20 @@ routerAdd(
     }
 
     const role = String(auth.getString('role') || '')
+    // O checkout é uma operação do cliente. Perfis de loja/admin usam os
+    // fluxos administrativos e não podem criar pedidos se passando por
+    // compradores (esta rota é protegida por requireAuth, mas não pela
+    // createRule da coleção, pois grava dentro de uma transação).
+    if (role !== 'customer') {
+      throw new ForbiddenError('Somente clientes podem criar pedidos.')
+    }
     const body = (info && info.body) || {}
     const storeId = String(body.store_id || '')
-    const idempotencyKey = String(body.idempotency_key || '').slice(0, 100)
+    const rawIdempotencyKey = String(body.idempotency_key || '')
+    if (rawIdempotencyKey.length > 100) {
+      throw new BadRequestError('Chave de idempotência deve ter no máximo 100 caracteres.')
+    }
+    const idempotencyKey = rawIdempotencyKey
 
     if (!storeId) throw new BadRequestError('Estabelecimento não informado.')
     if (!idempotencyKey) {
@@ -69,6 +80,7 @@ routerAdd(
       }
       return out
     }
+    const filterValue = (value) => String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'")
     const readJSON = (rec, field) => {
       try {
         const parsed = JSON.parse(rec.getString(field) || '')
@@ -118,18 +130,23 @@ routerAdd(
       created: order.getString('created'),
       updated: order.getString('updated'),
     })
-    // A sequência diária é global, assim como o índice de order_number.
-    const generateOrderNumber = (txApp) => {
-      const prefix = 'BOR-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-'
-      const todays = txApp.findRecordsByFilter(
-        'orders', 'order_number ~ {:prefix}', '', 0, 0, { prefix },
+    // Identificador legível e collision-safe. A antiga implementação contava
+    // os pedidos do dia; sob concorrência duas transações calculavam o mesmo
+    // sufixo e uma delas falhava no índice UNIQUE de order_number.
+    const generateOrderNumber = () => {
+      const d = new Date()
+      const ymd =
+        d.getFullYear() +
+        String(d.getMonth() + 1).padStart(2, '0') +
+        String(d.getDate()).padStart(2, '0')
+      return (
+        'BOR-' +
+        ymd +
+        '-' +
+        Date.now().toString(36).slice(-8) +
+        '-' +
+        Math.random().toString(36).slice(2, 8)
       )
-      let highest = 0
-      for (const previous of todays) {
-        const number = previous.getString('order_number')
-        if (number.startsWith(prefix)) highest = Math.max(highest, Number(number.slice(prefix.length)) || 0)
-      }
-      return prefix + String(highest + 1).padStart(4, '0')
     }
     // Compat com a coluna JSON legada `items` do pedido (leitura pela UI 2B)
     const buildLegacyItemsJson = (list) =>
@@ -152,24 +169,32 @@ routerAdd(
     // ------------------------------------------------------------------
     const findExisting = () => {
       try {
-        return $app.findFirstRecordByFilter(
+        const rows = $app.findRecordsByFilter(
           'orders',
-          'store_id = {:sid} && idempotency_key = {:key}',
-          { sid: storeId, key: idempotencyKey },
+          "store_id = '" +
+            filterValue(storeId) +
+            "' && idempotency_key = '" +
+            filterValue(idempotencyKey) +
+            "'",
+          '',
+          1,
+          0,
+          null,
         )
+        return rows && rows.length ? rows[0] : null
       } catch (_) {
         return null
       }
     }
 
-    const checkReplayOwner = (existing) => {
-      if (existing.getString('customer_id') !== auth.getString('id')) {
-        throw new ForbiddenError('Esta chave de idempotência pertence a outro cliente.')
-      }
-    }
     const existing = findExisting()
     if (existing) {
-      checkReplayOwner(existing)
+      if (
+        existing.getString('customer_id') &&
+        existing.getString('customer_id') !== auth.get('id')
+      ) {
+        throw new ForbiddenError('Esta chave de idempotência pertence a outro cliente.')
+      }
       return e.json(200, { order: serializeOrder(existing), idempotent_replay: true })
     }
 
@@ -178,18 +203,37 @@ routerAdd(
     // ------------------------------------------------------------------
     let blocked = false
     try {
-      // Do quarto dia em diante, mesmo antes do próximo ciclo diário.
-      const cutoff = new Date(nowMs - 3 * 3600000 - 3 * 86400000)
-        .toISOString().slice(0, 10) + ' 00:00:00.000Z'
       const recs = $app.findRecordsByFilter(
         'merchant_dues',
-        "store_id = {:sid} && is_exempt = false && (status = 'bloqueada' || (status != 'paga' && status != 'isenta' && due_date < {:cutoff}))",
+        "store_id = '" + filterValue(storeId) + "'",
         '',
-        1,
         0,
-        { sid: storeId, cutoff },
+        0,
+        null,
       )
-      blocked = recs && recs.length > 0
+      // O cron é a rotina de transição, mas o bloqueio não pode depender de
+      // ele ter executado. Recalcule a janela de carência no fechamento do
+      // pedido (America/Santarem, UTC-3) para que vencida há 4 dias ou mais
+      // seja bloqueada imediatamente. Pagas/isentas permanecem liberadas.
+      const commercialDay = (value) => {
+        const ms = value instanceof Date ? value.getTime() : new Date(value).getTime()
+        return Number.isFinite(ms) ? new Date(ms - 3 * 3600 * 1000).toISOString().slice(0, 10) : ''
+      }
+      const today = commercialDay(Date.now())
+      const dayNumber = (s) => new Date(s + 'T00:00:00Z').getTime()
+      for (const due of recs || []) {
+        const status = due.getString('status')
+        if (due.getBool('is_exempt') || status === 'paga' || status === 'isenta') continue
+        if (status === 'bloqueada') {
+          blocked = true
+          break
+        }
+        const dueDay = commercialDay(due.get('due_date'))
+        if (dueDay && today && dayNumber(today) - dayNumber(dueDay) >= 4 * 86400000) {
+          blocked = true
+          break
+        }
+      }
     } catch (err) {
       console.log('orders hook: falha ao consultar mensalidades: ' + err)
       blocked = false
@@ -220,9 +264,15 @@ routerAdd(
     // ------------------------------------------------------------------
     let settings = null
     try {
-      settings = $app.findFirstRecordByFilter('store_settings', 'store_id = {:sid}', {
-        sid: storeId,
-      })
+      const settingsRows = $app.findRecordsByFilter(
+        'store_settings',
+        "store_id = '" + filterValue(storeId) + "'",
+        '',
+        1,
+        0,
+        null,
+      )
+      settings = settingsRows && settingsRows.length ? settingsRows[0] : null
     } catch (_) {
       settings = null
     }
@@ -242,6 +292,10 @@ routerAdd(
         settings.set('accepts_pix', !!store.get('accepts_pix'))
         settings.set('accepts_cash', !!store.get('accepts_cash'))
         settings.set('accepts_card_on_delivery', !!store.get('accepts_card_on_delivery'))
+        // Cartão online não é habilitado por herança: o piloto só aceita
+        // pagamento direto ao estabelecimento (Pix, dinheiro ou cartão na
+        // entrega). Uma futura integração deve criar uma configuração
+        // explícita antes de liberar esse método.
         settings.set('accepts_card_online', false)
         $app.save(settings)
       } catch (err) {
@@ -505,155 +559,398 @@ routerAdd(
     // ------------------------------------------------------------------
     let order = null
     let replayed = false
-    $app.runInTransaction((txApp) => {
-      // A chave precisa ser verificada antes de qualquer baixa.
-      const duplicates = txApp.findRecordsByFilter(
-        'orders',
-        'store_id = {:sid} && idempotency_key = {:key}',
-        '', 1, 0, { sid: storeId, key: idempotencyKey },
-      )
-      if (duplicates.length) {
-        order = duplicates[0]
-        checkReplayOwner(order)
-        replayed = true
-        return
-      }
-
-      // Baixa transacional de estoque — nunca negativa
-      for (const it of itemsToCreate) {
-        if (!it.trackStock) continue
-        let rec
+    let createErr = null
+    try {
+      $app.runInTransaction((txApp) => {
         try {
-          rec = txApp.findRecordById('products', it.productId)
-        } catch (_) {
-          throw new BadRequestError('Produto não encontrado no fechamento: ' + it.productId)
+          // Re-checar a chave ANTES da baixa. Em um reenvio concorrente, a
+          // operação idempotente não pode consumir estoque pela segunda vez.
+          try {
+            const dupRows = txApp.findRecordsByFilter(
+              'orders',
+              "store_id = '" +
+                filterValue(storeId) +
+                "' && idempotency_key = '" +
+                filterValue(idempotencyKey) +
+                "'",
+              '',
+              1,
+              0,
+              null,
+            )
+            const dup = dupRows && dupRows.length ? dupRows[0] : null
+            if (dup) {
+              order = dup
+              replayed = true
+              return null
+            }
+          } catch (_) {}
+
+          // Crie o pedido antes da baixa para que cada movimento possa ser
+          // marcado com order_id antes de salvar o produto. Isso evita que o
+          // hook genérico de products crie uma segunda movimentação manual.
+          const ordersCol = txApp.findCollectionByNameOrId('orders')
+          order = new Record(ordersCol)
+          order.set('order_number', generateOrderNumber())
+          order.set('store_id', storeId)
+          order.set('customer_id', auth.get('id'))
+          order.set('customer_name', customerName)
+          order.set('customer_phone', customerPhone)
+          order.set('delivery_address', deliveryAddress)
+          order.set('payment_method', paymentMethod)
+          order.set('subtotal', subtotal)
+          order.set('delivery_fee', appliedFee)
+          order.set('total', total)
+          order.set('items', buildLegacyItemsJson(itemsToCreate))
+          order.set('status', 'awaiting_confirmation')
+          order.set('status_history', [
+            { status: 'awaiting_confirmation', timestamp: new Date().toISOString() },
+          ])
+          order.set('notes', String(body.notes || '').slice(0, 1000))
+          order.set('fulfillment_type', fulfillment)
+          order.set('pickup_name', pickupName)
+          order.set('pickup_notes', pickupNotes)
+          order.set('customer_note', String(body.customer_note || '').slice(0, 1000))
+          order.set('cancel_reason', '')
+          order.set('idempotency_key', idempotencyKey)
+          order.set('total_items', totalItems)
+          order.set('stock_restored', false)
+          txApp.save(order)
+
+          // Baixa transacional de estoque — nunca negativa. O movimento é
+          // criado antes do save do produto para suprimir o hook genérico.
+          for (const it of itemsToCreate) {
+            if (!it.trackStock) continue
+            let rec
+            try {
+              rec = txApp.findRecordById('products', it.productId)
+            } catch (_) {
+              throw new BadRequestError('Produto não encontrado no fechamento: ' + it.productId)
+            }
+            const current = toNumber(rec.get('stock'))
+            if (it.quantity > current) {
+              throw new BadRequestError(
+                'Estoque insuficiente para ' +
+                  it.name +
+                  ' (disponível: ' +
+                  current +
+                  ' ' +
+                  it.unit +
+                  ').',
+              )
+            }
+            const nextStock = round2(current - it.quantity)
+            const movement = new Record(txApp.findCollectionByNameOrId('stock_movements'))
+            movement.set('store_id', storeId)
+            movement.set('product_id', it.productId)
+            movement.set('order_id', order.get('id'))
+            movement.set('variation_key', it.variationKey || '')
+            movement.set('delta', -it.quantity)
+            movement.set('result_stock', nextStock)
+            movement.set('reason', 'Pedido (baixa automática)')
+            movement.set('user_email', auth.getString('email'))
+            txApp.save(movement)
+            rec.set('stock', nextStock)
+            txApp.save(rec)
+          }
+
+          // Snapshot congelado em order_items
+          const itemsCol = txApp.findCollectionByNameOrId('order_items')
+          for (const it of itemsToCreate) {
+            const rec = new Record(itemsCol)
+            rec.set('order_id', order.get('id'))
+            rec.set('store_id', storeId)
+            rec.set('product_id', it.productId)
+            rec.set('product_name', it.name)
+            rec.set('product_image_url', it.imageUrl)
+            rec.set('unit', it.unit)
+            rec.set('variation_key', it.variationKey)
+            rec.set('variation_name', it.variationName)
+            rec.set('complement_ids', it.complementIds)
+            rec.set('complement_names', it.complementNames)
+            rec.set('complement_extra', it.complementExtra)
+            rec.set('variation_price', it.variationPrice)
+            rec.set('quantity', it.quantity)
+            rec.set('unit_price', it.unitPrice)
+            rec.set('total_price', it.lineTotal)
+            rec.set('line_note', it.lineNote)
+            txApp.save(rec)
+          }
+
+          // Histórico de status: falha também aborta o pedido. A baixa e o
+          // snapshot não podem confirmar sem a trilha de auditoria mínima.
+          const histCol = txApp.findCollectionByNameOrId('order_status_history')
+          const h = new Record(histCol)
+          h.set('order_id', order.get('id'))
+          h.set('store_id', storeId)
+          h.set('from_status', '')
+          h.set('to_status', 'awaiting_confirmation')
+          h.set('changed_by_id', auth.get('id'))
+          h.set('changed_by_email', auth.getString('email'))
+          h.set('changed_by_role', role)
+          h.set('reason', 'Pedido criado')
+          txApp.save(h)
+
+          // Auditoria: mantém o commit alinhado com o pedido.
+          const logCol = txApp.findCollectionByNameOrId('audit_log')
+          const log = new Record(logCol)
+          log.set('action', 'order.created')
+          log.set('resource', 'orders')
+          log.set('resource_id', order.get('id'))
+          log.set('user_id', auth.get('id'))
+          log.set('user_email', auth.getString('email'))
+          log.set('user_role', role)
+          log.set('details', {
+            order_number: order.getString('order_number'),
+            store_id: storeId,
+            subtotal: subtotal,
+            delivery_fee: appliedFee,
+            total: total,
+            total_items: totalItems,
+            fulfillment: fulfillment,
+            payment_method: paymentMethod,
+          })
+          txApp.save(log)
+          return null
+        } catch (err) {
+          throw err
         }
-        const current = toNumber(rec.get('stock'))
-        if (it.quantity > current) {
-          throw new BadRequestError(
-            'Estoque insuficiente para ' +
-            it.name +
-            ' (disponível: ' +
-            current +
-            ' ' +
-            it.unit +
-            ').'
-          )
+      })
+    } catch (err) {
+      createErr = String(err)
+    }
+
+    if (createErr) {
+      // Corrida entre duas requisições com a mesma chave: a transação que
+      // perdeu o índice único pode ter sido abortada depois que a vencedora
+      // confirmou. Releia o pedido e responda como replay, sem expor 400.
+      const winner = findExisting()
+      if (winner) {
+        if (winner.getString('customer_id') && winner.getString('customer_id') !== auth.get('id')) {
+          throw new ForbiddenError('Esta chave de idempotência pertence a outro cliente.')
         }
-        rec.set('stock', round2(current - it.quantity))
-        txApp.save(rec)
-        {
-          const mvCol = txApp.findCollectionByNameOrId('stock_movements')
-          const mv = new Record(mvCol)
-          mv.set('store_id', storeId)
-          mv.set('product_id', it.productId)
-          mv.set('variation_key', it.variationKey || '')
-          mv.set('delta', -it.quantity)
-          mv.set('result_stock', round2(current - it.quantity))
-          mv.set('reason', 'Pedido (baixa automática)')
-          mv.set('user_email', auth.getString('email'))
-          txApp.save(mv)
-        }
+        return e.json(200, { order: serializeOrder(winner), idempotent_replay: true })
       }
-
-      const ordersCol = txApp.findCollectionByNameOrId('orders')
-      order = new Record(ordersCol)
-      order.set('order_number', generateOrderNumber(txApp))
-      order.set('store_id', storeId)
-      order.set('customer_id', auth.get('id'))
-      order.set('customer_name', customerName)
-      order.set('customer_phone', customerPhone)
-      order.set('delivery_address', deliveryAddress)
-      order.set('payment_method', paymentMethod)
-      order.set('subtotal', subtotal)
-      order.set('delivery_fee', appliedFee)
-      order.set('total', total)
-      order.set('items', buildLegacyItemsJson(itemsToCreate))
-      order.set('status', 'awaiting_confirmation')
-      order.set('status_history', [
-        { status: 'awaiting_confirmation', timestamp: new Date().toISOString() },
-      ])
-      order.set('notes', String(body.notes || '').slice(0, 1000))
-      order.set('fulfillment_type', fulfillment)
-      order.set('pickup_name', pickupName)
-      order.set('pickup_notes', pickupNotes)
-      order.set('customer_note', String(body.customer_note || '').slice(0, 1000))
-      order.set('cancel_reason', '')
-      order.set('idempotency_key', idempotencyKey)
-      order.set('total_items', totalItems)
-      txApp.save(order)
-
-      // Snapshot congelado em order_items
-      const itemsCol = txApp.findCollectionByNameOrId('order_items')
-      for (const it of itemsToCreate) {
-        const rec = new Record(itemsCol)
-        rec.set('order_id', order.get('id'))
-        rec.set('store_id', storeId)
-        rec.set('product_id', it.productId)
-        rec.set('product_name', it.name)
-        rec.set('product_image_url', it.imageUrl)
-        rec.set('unit', it.unit)
-        rec.set('variation_key', it.variationKey)
-        rec.set('variation_name', it.variationName)
-        rec.set('complement_ids', it.complementIds)
-        rec.set('complement_names', it.complementNames)
-        rec.set('complement_extra', it.complementExtra)
-        rec.set('variation_price', it.variationPrice)
-        rec.set('quantity', it.quantity)
-        rec.set('unit_price', it.unitPrice)
-        rec.set('total_price', it.lineTotal)
-        rec.set('line_note', it.lineNote)
-        txApp.save(rec)
-      }
-
-      // Histórico de status
-      try {
-        const histCol = txApp.findCollectionByNameOrId('order_status_history')
-        const h = new Record(histCol)
-        h.set('order_id', order.get('id'))
-        h.set('store_id', storeId)
-        h.set('from_status', '')
-        h.set('to_status', 'awaiting_confirmation')
-        h.set('changed_by_id', auth.get('id'))
-        h.set('changed_by_email', auth.getString('email'))
-        h.set('changed_by_role', role)
-        h.set('reason', 'Pedido criado')
-        txApp.save(h)
-      } catch (err) {
-        console.log('orders hook: falha ao gravar histórico: ' + err)
-      }
-
-      // Auditoria
-      try {
-        const logCol = txApp.findCollectionByNameOrId('audit_log')
-        const log = new Record(logCol)
-        log.set('action', 'order.created')
-        log.set('resource', 'orders')
-        log.set('resource_id', order.get('id'))
-        log.set('user_id', auth.get('id'))
-        log.set('user_email', auth.getString('email'))
-        log.set('user_role', role)
-        log.set('details', {
-          order_number: order.getString('order_number'),
-          store_id: storeId,
-          subtotal: subtotal,
-          delivery_fee: appliedFee,
-          total: total,
-          total_items: totalItems,
-          fulfillment: fulfillment,
-          payment_method: paymentMethod,
-        })
-        txApp.save(log)
-      } catch (err) {
-        console.log('orders hook: falha ao gravar audit_log: ' + err)
-      }
-    })
-
+      throw new BadRequestError(createErr)
+    }
     if (!order) {
       throw new BadRequestError('Falha ao criar o pedido (sem erro explícito).')
     }
 
     return e.json(200, { order: serializeOrder(order), idempotent_replay: replayed })
+  },
+  $apis.requireAuth(),
+)
+
+// ---------------------------------------------------------------------------
+// STATUS TRANSACIONAL — a única rota de mutação de pedidos.
+//
+// A regra de update da coleção é nula desde 0018. Isto mantém a máquina de
+// estados fora do PATCH genérico e faz pedido, restauração, histórico e
+// auditoria compartilharem a mesma transação SQLite.
+// ---------------------------------------------------------------------------
+routerAdd(
+  'PATCH',
+  '/backend/v1/borali/orders/{id}/status',
+  (e) => {
+    const info = e.requestInfo()
+    const auth = e.auth || (info && info.auth) || null
+    if (!auth || !auth.get('id')) throw new UnauthorizedError('Faça login para alterar o pedido.')
+
+    const body = (info && info.body) || {}
+    const target = String(body.to_status || body.status || '')
+    const reason = String(body.cancel_reason || '')
+      .trim()
+      .slice(0, 500)
+    const orderId = String(e.request.pathValue('id') || '')
+    const role = String(auth.getString('role') || '')
+    const isAdmin =
+      role === 'admin' || (typeof e.hasSuperuserAuth === 'function' && e.hasSuperuserAuth())
+    const transitions = {
+      awaiting_confirmation: ['confirmed', 'cancelled'],
+      confirmed: ['preparing', 'cancelled'],
+      preparing: ['ready_for_pickup', 'cancelled'],
+      ready_for_pickup: ['out_for_delivery', 'delivered', 'cancelled'],
+      out_for_delivery: ['delivered', 'cancelled'],
+      delivered: [],
+      cancelled: [],
+    }
+    const serializeOrder = (order) => ({
+      id: order.get('id'),
+      order_number: order.getString('order_number'),
+      store_id: order.getString('store_id'),
+      customer_id: order.getString('customer_id'),
+      customer_name: order.getString('customer_name'),
+      customer_phone: order.getString('customer_phone'),
+      delivery_address: order.get('delivery_address'),
+      payment_method: order.getString('payment_method'),
+      subtotal: order.getFloat('subtotal'),
+      delivery_fee: order.getFloat('delivery_fee'),
+      total: order.getFloat('total'),
+      items: order.get('items'),
+      status: order.getString('status'),
+      status_history: order.get('status_history'),
+      notes: order.getString('notes'),
+      fulfillment_type: order.getString('fulfillment_type'),
+      pickup_name: order.getString('pickup_name'),
+      pickup_notes: order.getString('pickup_notes'),
+      customer_note: order.getString('customer_note'),
+      cancel_reason: order.getString('cancel_reason'),
+      idempotency_key: order.getString('idempotency_key'),
+      total_items: order.getFloat('total_items'),
+      stock_restored: order.getBool('stock_restored'),
+      created: order.getString('created'),
+      updated: order.getString('updated'),
+    })
+
+    if (!orderId) throw new BadRequestError('Pedido não informado.')
+    if (!transitions[target]) {
+      throw new BadRequestError('Status de destino inválido.')
+    }
+
+    let resultOrder = null
+    let replayed = false
+    try {
+      $app.runInTransaction((txApp) => {
+        const order = txApp.findRecordById('orders', orderId)
+        const ownsStore =
+          role === 'merchant' && auth.getString('store_id') === order.getString('store_id')
+        const ownsOrder =
+          role === 'customer' && auth.getString('id') === order.getString('customer_id')
+        if (!isAdmin && !ownsStore && !(ownsOrder && target === 'cancelled')) {
+          throw new ForbiddenError('Você não pode alterar este pedido.')
+        }
+
+        const oldStatus = order.getString('status')
+        if (oldStatus === target) {
+          resultOrder = order
+          replayed = true
+          return
+        }
+        if (!(transitions[oldStatus] || []).includes(target)) {
+          throw new BadRequestError('Transição de status inválida: ' + oldStatus + ' → ' + target)
+        }
+        if (role === 'customer' && oldStatus !== 'awaiting_confirmation') {
+          throw new ForbiddenError('O pedido já está em preparo — ligue para a loja.')
+        }
+        if (target === 'cancelled' && !reason) {
+          throw new BadRequestError('Informe o motivo do cancelamento (cancel_reason).')
+        }
+
+        if (target === 'cancelled' && !order.getBool('stock_restored')) {
+          order.set('stock_restored', true)
+          const snapshotItems = txApp.findRecordsByFilter(
+            'order_items',
+            "order_id = '" + orderId.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'",
+            '',
+            500,
+            0,
+            null,
+          )
+          let restoreItems = (snapshotItems || []).map((item) => ({
+            productId: item.getString('product_id'),
+            orderItemId: item.get('id'),
+            variationKey: item.getString('variation_key') || '',
+            quantity: Number(item.get('quantity')),
+          }))
+          // Pedidos anteriores à 0012 podem não possuir order_items. Use o
+          // snapshot JSON legado para não perder a restauração ao cancelar
+          // um pedido histórico; novos pedidos sempre passam pelo snapshot
+          // relacional acima.
+          if (!restoreItems.length) {
+            try {
+              const legacy = JSON.parse(order.getString('items') || '[]')
+              if (Array.isArray(legacy)) {
+                restoreItems = legacy.map((item) => ({
+                  productId: String((item && item.product_id) || ''),
+                  orderItemId: '',
+                  variationKey: String((item && item.variation_key) || ''),
+                  quantity: Number((item && item.quantity) || 0),
+                }))
+              }
+            } catch (_) {}
+          }
+          for (const item of restoreItems) {
+            if (!item.productId) throw new BadRequestError('Item legado sem produto no pedido.')
+            const product = txApp.findRecordById('products', item.productId)
+            if (!product.getBool('track_stock')) continue
+            const current = Number(product.get('stock'))
+            const quantity = item.quantity
+            if (!Number.isFinite(quantity) || quantity <= 0) {
+              throw new BadRequestError('Quantidade inválida no item do pedido.')
+            }
+            const nextStock = (Number.isFinite(current) ? current : 0) + quantity
+            const movement = new Record(txApp.findCollectionByNameOrId('stock_movements'))
+            movement.set('store_id', order.getString('store_id'))
+            movement.set('product_id', item.productId)
+            movement.set('order_id', order.get('id'))
+            if (item.orderItemId) movement.set('order_item_id', item.orderItemId)
+            movement.set('variation_key', item.variationKey)
+            movement.set('delta', quantity)
+            movement.set('result_stock', nextStock)
+            movement.set('reason', 'Pedido cancelado (restauração)')
+            movement.set('user_email', auth.getString('email'))
+            txApp.save(movement)
+            product.set('stock', nextStock)
+            txApp.save(product)
+          }
+        }
+
+        order.set('status', target)
+        if (target === 'cancelled') order.set('cancel_reason', reason)
+        txApp.save(order)
+
+        const history = new Record(txApp.findCollectionByNameOrId('order_status_history'))
+        history.set('order_id', order.get('id'))
+        history.set('store_id', order.getString('store_id'))
+        history.set('from_status', oldStatus)
+        history.set('to_status', target)
+        history.set('changed_by_id', auth.get('id'))
+        history.set('changed_by_email', auth.getString('email'))
+        history.set('changed_by_role', role)
+        history.set('reason', target === 'cancelled' ? reason : '')
+        txApp.save(history)
+
+        const audit = new Record(txApp.findCollectionByNameOrId('audit_log'))
+        audit.set('action', 'order.status_changed')
+        audit.set('resource', 'orders')
+        audit.set('resource_id', order.get('id'))
+        audit.set('user_id', auth.get('id'))
+        audit.set('user_email', auth.getString('email'))
+        audit.set('user_role', role)
+        audit.set('details', {
+          order_number: order.getString('order_number'),
+          from: oldStatus,
+          to: target,
+          cancel_reason: target === 'cancelled' ? reason : '',
+        })
+        txApp.save(audit)
+        resultOrder = order
+      })
+    } catch (err) {
+      // Em uma corrida de cancelamento, a segunda transação pode perder o
+      // índice UNIQUE de order_status_history depois de a primeira confirmar.
+      // O rollback já desfez a restauração concorrente; devolver o pedido já
+      // cancelado torna a operação idempotente para o chamador.
+      if (target === 'cancelled') {
+        try {
+          const committed = $app.findRecordById('orders', orderId)
+          if (committed.getString('status') === 'cancelled') {
+            resultOrder = committed
+            replayed = true
+          } else {
+            throw err
+          }
+        } catch (_) {
+          throw err
+        }
+      } else {
+        throw err
+      }
+    }
+
+    if (!resultOrder) throw new BadRequestError('Falha ao alterar o pedido.')
+    return e.json(200, { order: serializeOrder(resultOrder), idempotent_replay: replayed })
   },
   $apis.requireAuth(),
 )
@@ -665,136 +962,7 @@ routerAdd(
 // ---------------------------------------------------------------------------
 
 onRecordUpdateRequest((e) => {
-  const rec = e.record
-  const collectionName = rec.collection().name
-  if (collectionName !== 'orders') {
-    e.next() // deixa outros hooks/coleções passarem
-    return
-  }
-
-  const info = typeof e.requestInfo === 'function' ? e.requestInfo() : e.requestInfo
-  const auth = (info && info.auth) || null
-  const role = auth ? String(auth.getString('role') || '') : ''
-  const isStaff = role === 'admin' || role === 'merchant'
-
-  // Apenas transições de status passam por aqui (regra da coleção já limita
-  // o update a somente status; por robustez, nega qualquer outro campo).
-  const changedFields = []
-  const original = rec.original()
-  for (const f of ['status', 'cancel_reason', 'notes', 'pickup_notes']) {
-    if (rec.getString(f) !== original.getString(f)) changedFields.push(f)
-  }
-  const allowedFields = isStaff ? ['status', 'cancel_reason'] : ['cancel_reason'] // cliente só cancela (recusa/retira) — status via rota
-  for (const f of changedFields) {
-    if (allowedFields.indexOf(f) < 0) {
-      throw new BadRequestError('Somente o status pode ser alterado neste recurso.')
-    }
-  }
-
-  const newStatus = rec.getString('status')
-  const oldStatus = original.getString('status')
-  if (newStatus === oldStatus) {
-    e.next() // nada a fazer — persiste como veio (no-op de update)
-    return
-  }
-
-  const transitions = {
-    awaiting_confirmation: ['confirmed', 'cancelled'],
-    confirmed: ['preparing', 'cancelled'],
-    preparing: ['ready_for_pickup', 'cancelled'],
-    ready_for_pickup: ['out_for_delivery', 'delivered', 'cancelled'],
-    out_for_delivery: ['delivered', 'cancelled'],
-    delivered: [],
-    cancelled: [],
-  }
-  if (!(transitions[oldStatus] || []).includes(newStatus)) {
-    throw new BadRequestError('Transição de status inválida: ' + oldStatus + ' → ' + newStatus)
-  }
-
-  // REGRA DE CANCELAMENTO
-  if (newStatus === 'cancelled') {
-    // Cliente só pode cancelar enquanto não confirmado pela loja
-    if (role === 'customer' && oldStatus !== 'awaiting_confirmation') {
-      throw new ForbiddenError('O pedido já está em preparo — ligue para a loja.')
-    }
-    // Só pode cancelar com motivo
-    const reason = String(rec.getString('cancel_reason') || '').trim()
-    if (!reason) {
-      throw new BadRequestError('Informe o motivo do cancelamento (cancel_reason).')
-    }
-
-    // RESTAURA ESTOQUE (só se o pedido tinha itens com baixa)
-    try {
-      $app.runInTransaction((txApp) => {
-        const items = txApp.findRecordsByFilter('order_items', 'order_id = {:oid}', '', 500, 0, {
-          oid: rec.get('id'),
-        })
-        for (const it of items) {
-          try {
-            const p = txApp.findRecordById('products', it.getString('product_id'))
-            if (!p.getBool('track_stock')) continue
-            const current = Number(p.get('stock'))
-            const restore = Number(it.get('quantity'))
-            p.set('stock', (Number.isFinite(current) ? current : 0) + restore)
-            txApp.save(p)
-            try {
-              const mvCol = txApp.findCollectionByNameOrId('stock_movements')
-              const mv = new Record(mvCol)
-              mv.set('store_id', rec.getString('store_id'))
-              mv.set('product_id', it.getString('product_id'))
-              mv.set('variation_key', it.getString('variation_key') || '')
-              mv.set('delta', restore)
-              mv.set('result_stock', (Number.isFinite(current) ? current : 0) + restore)
-              mv.set('reason', 'Pedido cancelado (restauração)')
-              mv.set('user_email', auth ? auth.getString('email') : '')
-              txApp.save(mv)
-            } catch (_) {}
-          } catch (err) {
-            console.log('orders hook: restauração de estoque falhou: ' + err)
-          }
-        }
-      })
-    } catch (err) {
-      console.log('orders hook: transação de restauração falhou: ' + err)
-    }
-  }
-
-  // Grava histórico (e ajusta cancel_reason em order_items legado se houver)
-  try {
-    const histCol = $app.findCollectionByNameOrId('order_status_history')
-    const h = new Record(histCol)
-    h.set('order_id', rec.get('id'))
-    h.set('store_id', rec.getString('store_id'))
-    h.set('from_status', oldStatus)
-    h.set('to_status', newStatus)
-    h.set('changed_by_id', auth ? auth.get('id') : '')
-    h.set('changed_by_email', auth ? auth.getString('email') : '')
-    h.set('changed_by_role', role)
-    h.set('reason', rec.getString('cancel_reason') || '')
-    $app.save(h)
-  } catch (err) {
-    console.log('orders hook: falha ao gravar histórico de transição: ' + err)
-  }
-
-  try {
-    const logCol = $app.findCollectionByNameOrId('audit_log')
-    const log = new Record(logCol)
-    log.set('action', 'order.status_changed')
-    log.set('resource', 'orders')
-    log.set('resource_id', rec.get('id'))
-    log.set('user_id', auth ? auth.get('id') : '')
-    log.set('user_email', auth ? auth.getString('email') : '')
-    log.set('user_role', role)
-    log.set('details', {
-      order_number: rec.getString('order_number'),
-      from: oldStatus,
-      to: newStatus,
-      cancel_reason: rec.getString('cancel_reason') || '',
-    })
-    $app.save(log)
-  } catch (err) {
-    console.log('orders hook: falha ao gravar audit_log de transição: ' + err)
-  }
-  // PERSISTE a transição: sem e.next() o update não grava (JSVM Skip exige)
-  e.next()
+  // A coleção não é uma API pública de status. A migração 0018 remove a
+  // updateRule e toda mutação passa pela rota transacional acima.
+  throw new ForbiddenError('Use a rota transacional de status do pedido.')
 }, 'orders')

@@ -1,51 +1,60 @@
-# Borali Marketplace · Consolidação técnica v0.0.69
+# Borali Marketplace · retomada técnica da consolidação
 
-**Parecer: GO para a próxima etapa de homologação isolada, com o checkout bloqueado.** A habilitação de pedidos reais depende das validações e mudanças estruturais abaixo.
+**Parecer:** a fundação técnica está pronta para revisão no PR #4, com o checkout comercial ainda bloqueado. A branch foi atualizada com a `main` vigente, recebeu o roadmap do PR #5 e foi validada somente em ambiente local descartável.
 
-- Base confirmada no GitHub: `162d6bbaf7b6edc10dab448345e8aff5877cb392` (`v0.0.69`).
-- Branch: `codex/consolidacao-tecnica-v0.0.69`, criada diretamente nesse commit. O PR usa `main` como base de comparação. Na abertura, os dois commits posteriores de `main` alteravam somente `.skip.config.json`.
-- Rodada local: 11 de dezembro de 2026. Node 24.22.3, pnpm 11.25.0, PocketBase 0.36.0, Chromium 156.0.8078.79. Frontend e banco escutaram apenas em loopback. O navegador bloqueou destinos externos, inclusive o script externo do GoSkip. O build recebeu explicitamente a URL local do PocketBase.
+- `main` incorporada: `39ed3bd36ccf6a918a9cfb460af32838b3b5eebf`.
+- PR #4 revisado: consolidação técnica e acabamento visual preservados.
+- PR #5 incorporado: `0c57b13a29e781b41f7cf27834a4419d2e5cdb21`, roadmap de sete fases e estratégia de marketplace por assinatura.
+- Branch de trabalho: `codex/borali-retomada`; atualização destinada à branch do PR #4, sem merge na `main`.
+- Ambiente: Node/pnpm local, PocketBase descartável em loopback, dados sintéticos e Chrome local. Nenhum banco GoSkip/preview/produção foi acessado.
 
-## Verificações
+## Entregas desta rodada
 
-| Verificação | Resultado |
-|---|---|
-| `pnpm lint` | PASS com 88 avisos preexistentes. |
-| `pnpm exec tsc -b` | PASS. |
-| `pnpm build` | PASS. Vite avisou sobre chunk JS de aproximadamente 856 kB e importação dinâmica de pedidos que não gera um chunk separado. |
-| `pnpm audit --json` | PASS, zero advisories após atualizar React Router de 7.18.4 a 7.18.7. A revisão inicial tinha dois avisos de severidade alta. |
-| `node tests/notifications/run.js` | PASS, 31/31. O runner transpila e executa `merchantNotificationsStore.ts` do projeto. SDK, consultas, áudio, DOM e armazenamento usam mocks. Cobriu instância única, leitura, deduplicação, reconexão, sessão, falhas de áudio e corrida entre snapshot e evento realtime. |
-| `node tests/homolog/run.js` | PASS, 13/13 sobre rotas, regras, hooks e SQLite reais. A suite passou a usar uma segunda loja real de teste em C7 e a conferir replay concorrente em C3. |
-| `node tests/pwa/run.js` | PASS, três grupos. Cobriu lista permitida, exclusão de dados sensíveis e requisições autenticadas, credenciais omitidas, validação de MIME e de cache, atualização por mensagem e limpeza seletiva. |
-| `node tests/browser/run.js` | PASS em 1440×900 e 390×844. Em cada viewport, o Chromium percorreu produto → carrinho → login com retorno ao checkout → endereço → Pix → bloqueio de envio, restrições de painel, logout, login de lojista e chegada de pedido sintético via realtime. Também verificou cache legado removido, cache alheio preservado, falha de consulta comercial offline e página de fallback. |
-| PNG do PWA | PASS. Ícones regulares e maskable de 192×192 e 512×512. `apple-touch-icon` 180×180. Instalação nativa em iOS ficou fora desta execução. |
-| Migrações | PASS. Instalação local limpa com seeds de laboratório, backup SQLite válido do schema em 0013, avanço para 0014 e 0015, integridade SQLite `ok` e reaplicação sem migrações novas. |
+- **Cancelamento transacional.** `PATCH /backend/v1/borali/orders/{id}/status` concentra a transição, restauração de estoque, `stock_restored`, movimentações por `order_id`/`order_item_id`, histórico e auditoria em uma transação. O índice parcial `0020_order_cancel_claim.js` impede duas transições `cancelled` para o mesmo pedido; uma corrida perdida é respondida como replay idempotente. Pedidos anteriores ao snapshot relacional usam o JSON legado como fallback de restauração.
+- **Criação idempotente.** A chave é revalidada dentro da transação antes da baixa. O índice composto de `0017` ignora chaves vazias legadas, a numeração é collision-safe, chaves acima de 100 caracteres são rejeitadas e falhas em qualquer item fazem rollback de pedido, itens, movimentos e estoque. A rota aceita somente tokens `customer`.
+- **Ajuste de estoque.** A rota manual lê e grava dentro de transação; a movimentação genérica do hook é reutilizada para não duplicar linhas.
+- **Mensalidades.** O bloqueio server-side respeita carência de três dias em `America/Santarem` (UTC-3), ignora mensalidades isentas, pagamento com `paid_at` reativa imediatamente e o cron diário registra transições e um resumo idempotente.
+- **Seeds.** As migrações históricas `0004`, `0005` e `0006` são fronteiras sem dados demonstrativos. A carga opt-in está em `scripts/seed-demo-pb.mjs` e `pocketbase/seeds/README.md`; duas execuções consecutivas são idempotentes.
+- **Catálogo central 4A.** `0019_catalog_foundation_4a.js` cria apenas schema para taxonomia, produtos canônicos, EAN/GTIN, ofertas por loja e vínculo opcional em `products`. Não há backfill nem linhas demonstrativas nesta etapa.
+- **Roadmap.** `ROADMAP.md` e `src/pages/RoadmapPage.tsx` seguem o PR #5; a timeline e os componentes visuais existentes foram preservados.
+- **Checkout.** O frontend continua sem enviar a criação comercial real; a homologação HTTP usa somente pedidos sintéticos locais.
 
-### Evidência HTTP
+## Evidências executadas
 
-- C1: preço promocional recalculado no servidor. Subtotal R$ 8,00, taxa R$ 7,50 e total R$ 15,50.
-- C2 e C10: inadimplência bloqueou a criação com 403. Após registrar pagamento sintético, a rota voltou a responder 200.
-- C3: dois reenvios concorrentes receberam o mesmo ID com uma única baixa. C4: estoque de 5 para 4 e movimento −1. C5: três de cinco pedidos aceitos com estoque 3 e saldo final 0.
-- C6 e C8: confirmação, preparo, cancelamento, histórico persistente e restauração de estoque. C12: uma restauração registrada na tentativa sequencial.
-- C7 e C9: leitura e mudança de pedidos alheios recusadas, replay alheio com 403, alterações esperadas do lojista dono aceitas e criação anônima recusada com 401.
-- C11a/b: atraso sintético de dois dias aceito e de quatro dias bloqueado com 403.
+| Verificação                              | Resultado                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`         | PASS.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `pnpm lint`                              | PASS, somente avisos preexistentes de imports/variáveis e dependências de hooks.                                                                                                                                                                                                                                                                                                             |
+| `pnpm exec tsc -b`                       | PASS.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `pnpm build`                             | PASS. Vite mantém avisos conhecidos de importação dinâmica e chunk grande (~849 kB minificado).                                                                                                                                                                                                                                                                                              |
+| `pnpm format:check` / `git diff --check` | PASS.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `node tests/notifications/run.js`        | PASS, 31/31.                                                                                                                                                                                                                                                                                                                                                                                 |
+| `node tests/pwa/run.js`                  | PASS, três grupos.                                                                                                                                                                                                                                                                                                                                                                           |
+| `node tests/homolog/run.js`              | PASS, **17/17** em PocketBase 0.36.0 descartável: replay concorrente, isolamento entre duas lojas, rollback multi-item, cancelamento concorrente, uma restauração, mensalidade isenta e cinco ajustes manuais concorrentes. Teardown confirmou `TAG` e `TAG-other` removidos.                                                                                                                |
+| `node tests/browser/run.js`              | PASS em 1440×900 e 390×844 com Chrome local: carrinho/login/logout, checkout bloqueado, permissões, realtime e fallback offline.                                                                                                                                                                                                                                                             |
+| Seed demonstrativo                       | PASS: duas execuções produziram a mesma cidade, duas lojas e seis produtos; pedidos e mensalidades permaneceram em zero.                                                                                                                                                                                                                                                                     |
+| Cron real                                | PASS em PocketBase 0.40.6 descartável, loopback. Uma cópia temporária do hook usou `* * * * *` somente para acelerar a prova; uma mensalidade sintética vencida há cinco dias transitou `a_pagar → bloqueada` em ~5 s. `audit_log` registrou `dues.bloqueada` e `dues.cycle.daily` com `{bloqueada:1}`; o disparo seguinte gerou apenas resumo vazio. O hook original continua `12 6 * * *`. |
 
-## Correções e arquivos
+## Matriz HTTP resumida
 
-- **Pedidos e mensalidades.** `pocketbase/hooks/{orders,dues-cycle}.pb.js` e migrações `0014` e `0015`. Foram corrigidos índice composto, saldo zero no movimento, replay concorrente com verificação de titularidade, numeração global, leitura do contexto JSVM e carência em Santarém. A checagem de idempotência precede a baixa na transação. Migrações históricas continuam versionadas conforme a base.
-- **Notificações.** `src/hooks/merchantNotificationsStore.ts` preserva os eventos realtime recebidos enquanto o snapshot estava em trânsito.
-- **Login e painel.** `src/pages/Login.tsx` retorna ao checkout local solicitado após login do cliente. `src/pages/MerchantDashboard.tsx` monta os modais quando a loja vinculada está carregada.
-- **PWA.** `public/sw.js` limita Cache Storage a arquivos estáticos públicos sem credenciais, elimina o cache comercial antigo na ativação e serve a página offline em navegação sem rede. `public/manifest.json`, `public/icons/`, `index.html` e `scripts/generate-pwa-icons.mjs` incorporam os PNGs da marca. O comentário obsoleto `src/lib/pwaIcons.ts` foi removido.
-- **Dependências e QA.** `package.json`, `pnpm-lock.yaml`, `.gitignore`, `tests/homolog/`, `tests/notifications/run.js`, `tests/pwa/run.js` e `tests/browser/run.js`. O cliente HTTP de teste só aceita origens HTTP de loopback e recusa redirecionamentos. A reprodução está em [tests/homolog/README.md](tests/homolog/README.md).
+- C1: servidor recalculou subtotal R$ 8,00, frete R$ 7,50 e total R$ 15,50, ignorando valores enviados pelo cliente.
+- C2/C10: mensalidade bloqueada retornou 403; após `paid_at`, a loja voltou a aceitar pedido com 200.
+- C3: duas requisições concorrentes com a mesma chave retornaram o mesmo pedido e consumiram uma unidade.
+- C4/C5: baixa vinculada ao pedido; de cinco pedidos paralelos em estoque 3, três passaram e o saldo terminou em 0.
+- C6/C8/C12/C14: máquina de estados, histórico, restauração única, rollback da corrida e estoque restaurado exatamente uma vez.
+- C7/C9: cliente e lojista não atravessam lojas; mutação direta da coleção, PATCH de cliente, criação com token merchant, chave longa e acesso anônimo foram recusados.
+- C11a/C11b/C11c: vencimento há dois dias foi aceito; há quatro dias foi bloqueado; mensalidade `is_exempt=true` vencida há dez dias foi aceita.
+- C13/C15: falha no segundo item não baixou o primeiro; cinco ajustes concorrentes produziram cinco movimentos e nenhum lost update.
 
-## Limites e pendências
+## Migrações e permissões
 
-1. **Cancelamento transacional.** Hoje a restauração, a gravação do status e o histórico têm fronteiras de persistência separadas. Unificar a atualização do pedido e a restauração em uma transação, registrar o efeito por pedido/item e testar falha intermediária, repetição simultânea e mudança da política de controle de estoque após a venda. O ensaio C12 foi sequencial.
-2. **Pedidos legados e permissões.** Inventariar registros existentes e reconciliar chaves, regras da coleção e o esquema instalado antes de aplicar as migrações em um ambiente persistente. Restringir estruturalmente os caminhos de mutação ao contrato do servidor e validar cobrança, retirada, entrega gratuita e gravação de valores zero nas demais coleções. O ensaio de atualização utilizou banco de laboratório sem histórico operacional.
-3. **Dados iniciais e automações.** Separar a carga piloto histórica das migrações de schema em novos ambientes e revisar o provisionamento de contas. A primeira inicialização local executou os seeds históricos antes de eu isolar a carga piloto. Encerrei essa instância e descartei seu banco. A matriz final foi executada em outra instância, com os seeds históricos neutralizados na cópia temporária e fixtures sintéticos novos. O horário real de disparo do cron e o envio de e-mail não foram exercitados.
-4. **PWA e dispositivos.** Repetir a atualização de um dispositivo com v1 ativo até a ativação confirmada do novo worker, além da instalação em iOS/Safari real. O Chromium em viewport mobile verificou a navegação responsiva e o fallback offline.
-5. **Confirmação e pagamentos.** A interface preservou o bloqueio de envio e a suíte de navegador confirmou zero POSTs de checkout. A suíte HTTP criou apenas pedidos sintéticos diretamente na instância local. Liberação de envio ao backend e integrações de pagamento ficam para validação própria.
+A instalação limpa executou as migrações estruturais até `0020`, incluindo o índice de idempotência, os campos de restauração, a rota exclusiva de status, o fundamento do catálogo e o claim parcial de cancelamento. As coleções de pedidos, itens, histórico e configurações mantêm escrita server-side conforme as regras; o PATCH direto da coleção `orders` é bloqueado. A suíte externa validou as permissões por cliente, lojista, admin e usuário anônimo.
 
-A instalação congelada do lockfile também passou com o pnpm 10.11.1 declarado pelo projeto.
+## Limites mantidos
 
-O trabalho não conectou ao backend compartilhado, não publicou a aplicação, não alterou produção e não fez merge.
+- O checkout real, pagamentos online, publicação e qualquer escrita em banco compartilhado permanecem bloqueados.
+- A fundação do catálogo ainda não faz backfill de produtos existentes nem oferece leitura de código de barras; essas são etapas posteriores do roadmap.
+- A prova do cron acelerou a expressão em uma cópia temporária do hook para não esperar o horário diário; ela validou o scheduler real, a transição e a idempotência.
+- Instalação nativa em iOS/Safari não fez parte desta rodada.
+
+O resultado foi preparado para revisão no GitHub. Não houve merge na `main`, publicação ou acesso ao banco compartilhado.
