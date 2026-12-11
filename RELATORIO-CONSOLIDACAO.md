@@ -2,7 +2,7 @@
 
 **Parecer:** a fundação técnica está pronta para revisão no PR #4, com o checkout comercial ainda bloqueado. A branch foi atualizada com a `main` vigente, recebeu o roadmap do PR #5 e foi validada somente em ambiente local descartável.
 
-- `main` incorporada: `60d8d62` (v0.0.82).
+- `main` incorporada: `9085d41` (v0.0.84).
 - PR #4 revisado: consolidação técnica e acabamento visual preservados.
 - PR #5 incorporado: `0c57b13a29e781b41f7cf27834a4419d2e5cdb21`, roadmap de sete fases e estratégia de marketplace por assinatura.
 - Branch de trabalho: `codex/borali-retomada`; atualização destinada à branch do PR #4, sem merge na `main`.
@@ -16,7 +16,7 @@
 - **Mensalidades.** O bloqueio server-side respeita carência de três dias em `America/Santarem` (UTC-3), ignora mensalidades isentas, pagamento com `paid_at` reativa imediatamente e o cron diário registra transições e um resumo idempotente.
 - **Seeds.** As migrações históricas `0004`, `0005` e `0006` são fronteiras sem dados demonstrativos. A carga opt-in está em `scripts/seed-demo-pb.mjs` e `pocketbase/seeds/README.md`; duas execuções consecutivas são idempotentes.
 - **Catálogo central 4A.** `0019_catalog_foundation_4a.js` cria apenas schema para taxonomia, produtos canônicos, EAN/GTIN, ofertas por loja e vínculo opcional em `products`. Não há backfill nem linhas demonstrativas nesta etapa.
-- **Roadmap.** `ROADMAP.md` e `src/pages/RoadmapPage.tsx` seguem o PR #5; a timeline e os componentes visuais existentes foram preservados.
+- **Roadmap.** `ROADMAP.md` e `src/pages/RoadmapPage.tsx` seguem o PR #5; a timeline e os componentes visuais existentes foram preservados. A expansão administrativa da main foi incorporada com visão financeira somente leitura, confirmação de ações sensíveis, histórico de lojas e contratos planejados em `docs/backend-dependencies.md`.
 - **Checkout.** O frontend continua sem enviar a criação comercial real; a homologação HTTP usa somente pedidos sintéticos locais.
 
 ## Evidências executadas

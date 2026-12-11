@@ -6,6 +6,7 @@ import {
   ClipboardList,
   BarChart3,
   Receipt,
+  CreditCard,
   ShoppingCart,
   Tags,
   MapPin,
@@ -44,6 +45,11 @@ const NAV_MAIN: NavItem[] = [
   },
   { to: '/admin/relatorios', label: 'Relatórios', icon: <BarChart3 className="w-4 h-4" /> },
   { to: '/admin/mensalidades', label: 'Mensalidades', icon: <Receipt className="w-4 h-4" /> },
+  {
+    to: '/admin/gestao-mensalidades',
+    label: 'Gestão de mensalidades',
+    icon: <CreditCard className="w-4 h-4" />,
+  },
   { to: '/admin/pedidos', label: 'Pedidos', icon: <ShoppingCart className="w-4 h-4" /> },
 ]
 
