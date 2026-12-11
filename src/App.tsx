@@ -90,6 +90,14 @@ const App = () => (
                   </AdminShell>
                 }
               />
+              <Route
+                path="/admin/:section"
+                element={
+                  <AdminShell>
+                    <AdminDashboard />
+                  </AdminShell>
+                }
+              />
 
               <Route path="*" element={<NotFound />} />
             </Routes>

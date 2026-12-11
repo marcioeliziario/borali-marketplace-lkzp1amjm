@@ -13,6 +13,7 @@ import {
 import { Pagination, exportCsv } from '@/components/admin/AdminShared'
 import { EmptyState } from '@/components/common/EmptyState'
 import { formatBRL } from '@/lib/catalog'
+import type { DuesStatus, MerchantDues } from '@/services/dues'
 import type { City, Order, Store } from '@/types'
 
 /**
@@ -51,15 +52,7 @@ export interface ReportsProps {
   orders: Order[]
   stores: Store[]
   cities: City[]
-  dues: Array<{
-    id: string
-    store_id: string
-    status: string
-    amount: number
-    paid_amount?: number
-    due_date?: string
-    expand?: { store_id?: Store }
-  }>
+  dues: MerchantDues[]
 }
 
 interface ReportRow {
@@ -105,14 +98,15 @@ export const AdminReportsPanel: React.FC<ReportsProps> = ({ orders, stores, citi
   const realDues = useMemo(
     () =>
       dues.filter((d) => {
-        if (isStoreDemo(storeById.get(d.store_id) as Store)) return false
-        if (cityId !== 'all' && storeById.get(d.store_id)?.city_id !== cityId) return false
+        const store = storeById.get(d.store_id)
+        if (store && isStoreDemo(store as Store)) return false
+        if (cityId !== 'all' && store?.city_id !== cityId) return false
         return true
       }),
     [dues, storeById, cityId],
   )
 
-  // `delivered`/`cancelled` are the current backend values. Keep the legacy
+// `delivered`/`cancelled` are the current backend values. Keep the legacy
   // spellings readable for old records returned by an already populated API.
   const completed = realOrders.filter((o) => ['delivered', 'completed'].includes(String(o.status)))
   const canceled = realOrders.filter((o) => ['cancelled', 'canceled'].includes(String(o.status)))
@@ -120,8 +114,11 @@ export const AdminReportsPanel: React.FC<ReportsProps> = ({ orders, stores, citi
     (o) => !['delivered', 'completed', 'cancelled', 'canceled'].includes(String(o.status)),
   )
   const gmv = completed.reduce((sum, o) => sum + (o.total || 0), 0)
-  const pendingDues = realDues.filter((d) => d.status === 'pending' || d.status === 'late')
-  const paidDues = realDues.filter((d) => d.status === 'paid')
+  // Status reais de DuesStatus — em aberto: a_pagar | vencida | carencia | bloqueada
+  const DUES_OPEN: DuesStatus[] = ['a_pagar', 'vencida', 'carencia', 'bloqueada']
+  const pendingDues = realDues.filter((d) => DUES_OPEN.includes(d.status))
+  const overdueDues = realDues.filter((d) => d.status === 'vencida')
+  const paidDues = realDues.filter((d) => d.status === 'paga')
 
   const summaryCards = [
     {
@@ -146,7 +143,11 @@ export const AdminReportsPanel: React.FC<ReportsProps> = ({ orders, stores, citi
       icon: <Wallet className="w-4 h-4 text-[#1754AE]" aria-hidden="true" />,
       label: 'Mensalidades',
       value: `${paidDues.length} paga(s) • ${pendingDues.length} em aberto`,
-      hint: `${formatBRL(pendingDues.reduce((s, d) => s + (d.amount || 0), 0))} a receber`,
+      hint: overdueDues.length
+        ? `${overdueDues.length} vencida(s) • ${formatBRL(
+            pendingDues.reduce((s, d) => s + (d.amount || 0), 0),
+          )} a receber`
+        : `${formatBRL(pendingDues.reduce((s, d) => s + (d.amount || 0), 0))} a receber`,
     },
   ]
 
