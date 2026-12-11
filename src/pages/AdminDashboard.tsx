@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import {
   LayoutDashboard,
-  Store,
+  Store as StoreIcon,
   Users,
   ShoppingBag,
   Wallet,
@@ -55,18 +55,21 @@ import {
 } from '@/components/admin/AdminPendingModules'
 import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
+import pb from '@/lib/pocketbase/client'
 import {
   getCities,
-  getStoresByCitySafe,
+  getAllCitiesAdmin,
+  getAllStoresAdmin,
   getCategories,
   getAllOrdersAdmin,
   getAllDuesAuditInfo,
   approveStore,
   suspendStore,
+  getAuditLogs,
   logAudit,
-  extractFieldErrors,
 } from '@/services/adminApi'
-import type { City, Store, Category, Order } from '@/types'
+import type { City, Store, Category, Order, AuditLog } from '@/types'
+import { formatBRL } from '@/lib/catalog'
 
 type AdminModuleId =
   | 'overview'
@@ -156,32 +159,18 @@ export const AdminDashboard: React.FC = () => {
   const loadCore = React.useCallback(async () => {
     setLoading(true)
     try {
-      const [cityRows, catRows, orderRows] = await Promise.all([
-        getCities(),
+      const [allCities, catRows, orderRows, allStores, auditLogs] = await Promise.all([
+        getAllCitiesAdmin(),
         getCategories(),
         getAllOrdersAdmin(),
+        getAllStoresAdmin(),
+        getAuditLogs(),
       ])
-      // Todas as cidades (o admin enxerga mesmo inativas) — a chamada acima
-      // já devolve o conjunto público; somamos as admin se houver.
-      let allCities = cityRows
-      try {
-        allCities = await getAllCitiesSafe()
-      } catch {
-        /* mantém o conjunto público */
-      }
-      let allStores: Store[] = []
-      for (const c of allCities) {
-        try {
-          const rows = await getStoresByCitySafe(c.id)
-          allStores = allStores.concat(rows)
-        } catch {
-          /* cidade sem lojas ou sem permissão: segue */
-        }
-      }
       setCities(allCities)
       setCategories(catRows)
       setOrders(orderRows)
       setStores(allStores)
+      setAuditRows(auditLogs)
     } catch (err: any) {
       toast({
         variant: 'destructive',
@@ -195,14 +184,17 @@ export const AdminDashboard: React.FC = () => {
 
   React.useEffect(() => {
     loadCore()
-    pingBackend()
+    getAllDuesAuditInfo()
+      .then(setDuesSummary)
+      .catch(() => setDuesSummary(null))
+    getBackendPing()
   }, [loadCore])
 
-  async function pingBackend() {
+  async function getBackendPing() {
     setBackendOnline(null)
     const started = performance.now()
     try {
-      await getBackendPing()
+      await pb.collection('cities').getList(1, 1)
       setBackendLatencyMs(Math.round(performance.now() - started))
       setBackendOnline(true)
     } catch {
@@ -211,41 +203,14 @@ export const AdminDashboard: React.FC = () => {
     }
   }
 
-  React.useEffect(() => {
-    getAllDuesAuditInfo()
-      .then(setDuesSummary)
-      .catch(() => setDuesSummary(null))
-  }, [])
-
-  React.useEffect(() => {
-    getAuditRows()
-      .then((rows) => setAuditRows(rows))
-      .catch(() => setAuditRows([]))
-  }, [])
-
-  async function getAuditRows() {
-    const res = await fetch(
-      `${import.meta.env.VITE_PB_URL}/api/collections/audit_log/records?perPage=200&sort=-created`,
+  /** Última execução REAL do ciclo diário de mensalidades (audit_log). */
+  const lastDuesCronLog = useMemo(() => {
+    return (
+      auditRows.find(
+        (r) => r.action === 'dues.cycle' || r.action === 'dues_cycle' || r.action === 'cron.dues',
+      ) ?? null
     )
-    if (!res.ok) throw new Error('Falha ao carregar auditoria')
-    const json = await res.json()
-    return (json.items ?? []) as any[]
-  }
-
-  async function getBackendPing() {
-    const res = await fetch(`${import.meta.env.VITE_PB_URL}/api/health`)
-    if (!res.ok) throw new Error('health check falhou')
-    return res.json()
-  }
-
-  async function getAllCitiesSafe(): Promise<City[]> {
-    const res = await fetch(
-      `${import.meta.env.VITE_PB_URL}/api/collections/cities/records?perPage=200`,
-    )
-    if (!res.ok) throw new Error('Falha ao carregar cidades completas')
-    const json = await res.json()
-    return (json.items ?? []) as City[]
-  }
+  }, [auditRows])
 
   const refreshStores = React.useCallback(async () => {
     await loadCore()

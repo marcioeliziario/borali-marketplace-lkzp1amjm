@@ -3,7 +3,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { ShieldCheck, UserCog } from 'lucide-react'
 import { EmptyState } from '@/components/common/EmptyState'
 import { useAuth } from '@/contexts/AuthContext'
-import { AdminPendingModules } from '@/lib/adminPendingRequirements'
+import { pendingFor } from '@/lib/adminPendingRequirements'
 
 /**
  * Módulo 3 — Gestão de Clientes.
@@ -52,7 +52,12 @@ export const AdminCustomersPlaceholder: React.FC = () => {
         </CardContent>
       </Card>
 
-      <p className="sr-only">Pendências deste módulo: {AdminPendingModules.customers.title}</p>
+      <p className="sr-only">
+        Pendências deste módulo:{' '}
+        {pendingFor('clientes')
+          .map((r) => r.title)
+          .join('; ')}
+      </p>
     </div>
   )
 }
