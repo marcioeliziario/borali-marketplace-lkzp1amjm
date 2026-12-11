@@ -17,6 +17,8 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/hooks/use-toast'
+import { useMerchantNotifications } from '@/hooks/useMerchantNotifications'
+import MerchantNotificationBar from '@/components/merchant/MerchantNotificationBar'
 import {
   changeOrderStatus,
   getOrderItems,
@@ -134,14 +136,23 @@ export const MerchantOrdersPage: React.FC = () => {
   const [reasonFor, setReasonFor] = useState<Order | null>(null)
   const [cancelFromDetail, setCancelFromDetail] = useState<Order | null>(null)
 
+  // Central de Notificações: subscribe realtime orders (regras da coleção
+  // já isolam por loja) + dedupe de alertas + som + estado de conexão.
+  const notifications = useMerchantNotifications(user?.store_id, true)
+
+  // Espelha a fila do hook (que já inclui o snapshot inicial + updates
+  // realtime) para o estado local, evitando re-render desnecessário.
+  useEffect(() => {
+    if (notifications.orders) setOrders(notifications.orders)
+  }, [notifications.orders])
+
   const load = useCallback(
     async (silent: boolean) => {
       if (!user?.store_id) return
       if (!silent) setLoading(true)
       else setRefreshing(true)
       try {
-        const list = await getStoreOrders(user.store_id)
-        setOrders(list)
+        await notifications.refresh()
         setLoadError('')
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Erro ao carregar pedidos.'
@@ -151,13 +162,11 @@ export const MerchantOrdersPage: React.FC = () => {
         else setRefreshing(false)
       }
     },
-    [user?.store_id],
+    [user?.store_id, notifications.refresh],
   )
 
   useEffect(() => {
     load(false)
-    const id = window.setInterval(() => load(true), POLL_INTERVAL_MS)
-    return () => window.clearInterval(id)
   }, [load])
 
   /** Pedidos já filtrados por período e busca; contadores saem desta lista. */
@@ -286,12 +295,15 @@ export const MerchantOrdersPage: React.FC = () => {
           </Button>
         </div>
 
+        <MerchantNotificationBar storeId={user.store_id} hideQueueLink />
+        {/* (opcional) futuros canais: registerChannel no hook já dá o ponto de extensão */}
+
         <div className="flex items-center gap-2">
           <ShoppingBag className="w-5 h-5 text-[#1754AE]" />
           <div>
             <h1 className="text-lg font-bold text-slate-900">Pedidos da loja</h1>
             <p className="text-[11px] text-slate-500">
-              Fila atualizada automaticamente a cada {Math.round(POLL_INTERVAL_MS / 1000)} segundos.
+              Fila em tempo real — pedidos novos aparecem aqui automaticamente.
             </p>
           </div>
         </div>
@@ -389,6 +401,7 @@ export const MerchantOrdersPage: React.FC = () => {
                 key={order.id}
                 order={order}
                 busy={busyId === order.id}
+                unread={notifications.unreadIds.includes(order.id)}
                 onOpenDetail={() => setDetailId(order.id)}
                 onPrimary={(to) => applyStatus(order, to)}
                 onRefuse={() => openReason(order)}
@@ -444,10 +457,11 @@ export const MerchantOrdersPage: React.FC = () => {
 const OrderRow: React.FC<{
   order: Order
   busy: boolean
+  unread?: boolean
   onOpenDetail: () => void
   onPrimary: (to: OrderStatus) => void
   onRefuse: () => void
-}> = ({ order, busy, onOpenDetail, onPrimary, onRefuse }) => {
+}> = ({ order, busy, unread, onOpenDetail, onPrimary, onRefuse }) => {
   const tone = ORDER_STATUS_TONE[order.status]
   const fulfillment = order.fulfillment_type || 'delivery'
   const action = primaryAction(order.status, fulfillment)
@@ -456,13 +470,28 @@ const OrderRow: React.FC<{
   const itemCount = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0)
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+    <div
+      className={`rounded-2xl border shadow-sm p-4 space-y-3 transition-colors ${
+        unread
+          ? 'border-[#E63239] bg-[#FFF5F5] ring-1 ring-[#E63239]/30'
+          : 'bg-white border-slate-200'
+      }`}
+    >
+      {unread && <p className="sr-only">Pedido ainda não atendido</p>}
       <div className="flex items-start justify-between gap-3">
         <button
           onClick={onOpenDetail}
           className="text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1754AE] rounded-lg"
         >
-          <p className="text-sm font-bold text-slate-900">{order.order_number}</p>
+          <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+            {unread && (
+              <span
+                className="inline-block w-2 h-2 rounded-full bg-[#E63239] motion-safe:animate-pulse"
+                aria-hidden="true"
+              />
+            )}
+            {order.order_number}
+          </p>
           <p className="text-[11px] text-slate-500 flex items-center gap-1">
             <Clock className="w-3 h-3" />
             {formatOrderDate(order.created)}

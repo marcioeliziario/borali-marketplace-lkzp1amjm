@@ -31,6 +31,7 @@ import { StockAdjustModal } from '@/components/merchant/StockAdjustModal'
 import { CSVImportModal } from '@/components/merchant/CSVImportModal'
 import { DuesMerchantPanel } from '@/components/merchant/DuesMerchantPanel'
 import { StoreSettingsCenter } from '@/components/merchant/StoreSettingsCenter'
+import MerchantNotificationBar from '@/components/merchant/MerchantNotificationBar'
 import pb from '@/lib/pocketbase/client'
 import {
   Dialog,
@@ -400,6 +401,8 @@ export const MerchantDashboard: React.FC = () => {
 
   return (
     <div className="container mx-auto px-4 py-6 pb-24 md:pb-6">
+      {/* Central de Notificações (tempo real, som, contador de pedidos) */}
+      {store && <MerchantNotificationBar storeId={store.id} />}
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-6">
         <div>
