@@ -1,20 +1,12 @@
 import React, { useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
 import {
-  LayoutDashboard,
   Store as StoreIcon,
-  Users,
   ShoppingBag,
   Wallet,
-  Package,
   Tags,
   MapPin,
-  Megaphone,
-  MessageSquare,
-  ShieldAlert,
   ScrollText,
-  Settings,
-  Activity,
-  Menu,
   Search,
   Download,
   CheckCircle2,
@@ -41,6 +33,9 @@ import { DuesAdminPanel } from '@/components/admin/DuesAdminPanel'
 
 import { AdminOrdersPanel } from '@/components/admin/AdminOrdersPanel'
 import { AdminHealthPanel } from '@/components/admin/AdminHealthPanel'
+import { AdminReportsPanel } from '@/components/admin/AdminReportsPanel'
+import { StoreApplicationsAdminPanel } from '@/components/admin/StoreApplicationsAdminPanel'
+import { getAllDues, type MerchantDues } from '@/services/dues'
 import { AdminCustomersPlaceholder } from '@/components/admin/AdminCustomersPlaceholder'
 import {
   AdminCentralCatalogPlaceholder,
@@ -73,6 +68,8 @@ type AdminModuleId =
   | 'customers'
   | 'orders'
   | 'finance'
+  | 'solicitacoes'
+  | 'reports'
   | 'central-catalog'
   | 'categories'
   | 'cities'
@@ -83,35 +80,40 @@ type AdminModuleId =
   | 'settings'
   | 'health'
 
-interface AdminModule {
-  id: AdminModuleId
-  label: string
-  icon: React.ElementType
-  group: 'Gestão' | 'Operação' | 'Plataforma'
-  badge?: string
+const MODULE_SLUGS: Record<Exclude<AdminModuleId, 'overview'>, string> = {
+  stores: 'estabelecimentos',
+  customers: 'clientes',
+  orders: 'pedidos',
+  finance: 'mensalidades',
+  solicitacoes: 'solicitacoes',
+  reports: 'relatorios',
+  'central-catalog': 'catalogo-central',
+  categories: 'categorias',
+  cities: 'cidades',
+  marketing: 'marketing',
+  support: 'atendimento',
+  admins: 'administradores',
+  audit: 'auditoria',
+  settings: 'configuracoes',
+  health: 'saude',
 }
 
-const MODULES: AdminModule[] = [
-  { id: 'overview', label: 'Visão geral', icon: LayoutDashboard, group: 'Gestão' },
-  { id: 'stores', label: 'Estabelecimentos', icon: StoreIcon, group: 'Gestão' },
-  { id: 'customers', label: 'Clientes', icon: Users, group: 'Gestão' },
-  { id: 'orders', label: 'Pedidos', icon: ShoppingBag, group: 'Gestão' },
-  { id: 'finance', label: 'Financeiro e mensalidades', icon: Wallet, group: 'Gestão' },
-  { id: 'central-catalog', label: 'Catálogo central', icon: Package, group: 'Operação' },
-  { id: 'categories', label: 'Categorias', icon: Tags, group: 'Operação' },
-  { id: 'cities', label: 'Cidades', icon: MapPin, group: 'Operação' },
-  { id: 'marketing', label: 'Marketing e banners', icon: Megaphone, group: 'Operação' },
-  { id: 'support', label: 'Atendimento', icon: MessageSquare, group: 'Operação' },
-  { id: 'admins', label: 'Administradores', icon: ShieldAlert, group: 'Plataforma' },
-  { id: 'audit', label: 'Auditoria', icon: ScrollText, group: 'Plataforma' },
-  { id: 'settings', label: 'Configurações', icon: Settings, group: 'Plataforma' },
-  { id: 'health', label: 'Saúde operacional', icon: Activity, group: 'Plataforma' },
-]
+const SLUG_TO_MODULE = Object.fromEntries(
+  Object.entries(MODULE_SLUGS).map(([id, slug]) => [slug, id]),
+) as Record<string, AdminModuleId>
 
 export const AdminDashboard: React.FC = () => {
   const { toast } = useToast()
-  const [activeModule, setActiveModule] = useState<AdminModuleId>('overview')
-  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const { section } = useParams()
+  const navigate = useNavigate()
+  // O módulo ativo vem da URL (/admin/<seção>) — o menu é o do AdminShell.
+  const activeModule: AdminModuleId = section ? (SLUG_TO_MODULE[section] ?? 'overview') : 'overview'
+  const setActiveModule = React.useCallback(
+    (id: AdminModuleId) => {
+      navigate(id === 'overview' ? '/admin' : `/admin/${MODULE_SLUGS[id]}`)
+    },
+    [navigate],
+  )
 
   // Dados reais
   const [cities, setCities] = useState<City[]>([])
@@ -127,6 +129,7 @@ export const AdminDashboard: React.FC = () => {
     postponed: number
   } | null>(null)
   const [auditRows, setAuditRows] = useState<any[]>([])
+  const [dues, setDues] = useState<MerchantDues[]>([])
   const [loading, setLoading] = useState(true)
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null)
   const [backendLatencyMs, setBackendLatencyMs] = useState<number | null>(null)
@@ -173,6 +176,9 @@ export const AdminDashboard: React.FC = () => {
     getAllDuesAuditInfo()
       .then(setDuesSummary)
       .catch(() => setDuesSummary(null))
+    getAllDues()
+      .then(setDues)
+      .catch(() => setDues([]))
     getBackendPing()
   }, [loadCore])
 
@@ -307,6 +313,7 @@ export const AdminDashboard: React.FC = () => {
   const activeStores = stores.filter((s) => s.status === 'approved').length
   const suspendedStores = stores.filter((s) => s.status === 'suspended').length
   const demoStores = stores.filter((s) => s.is_demo).length
+  const realStoresCount = stores.length - demoStores
 
   const renderModule = () => {
     switch (activeModule) {
@@ -320,6 +327,10 @@ export const AdminDashboard: React.FC = () => {
         return <AdminOrdersPanel />
       case 'finance':
         return <DuesAdminPanel stores={stores} />
+      case 'solicitacoes':
+        return <StoreApplicationsAdminPanel />
+      case 'reports':
+        return <AdminReportsPanel orders={orders} stores={stores} cities={cities} dues={dues} />
       case 'central-catalog':
         return <AdminCentralCatalogPlaceholder />
       case 'categories':
@@ -350,60 +361,7 @@ export const AdminDashboard: React.FC = () => {
     }
   }
 
-  return (
-    <div className="min-h-dvh bg-slate-50">
-      <div className="flex">
-        {/* Sidebar desktop */}
-        <aside
-          className="hidden lg:flex flex-col w-64 bg-[#0F2E5C] text-white min-h-dvh sticky top-0"
-          aria-label="Menu de módulos administrativos"
-        >
-          <SidebarContent
-            activeModule={activeModule}
-            onSelect={setActiveModule}
-            counts={{ stores: stores.length, orders: orders.length }}
-          />
-        </aside>
-
-        {/* Gaveta mobile */}
-        {sidebarOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true">
-            <button
-              className="absolute inset-0 bg-slate-900/50"
-              onClick={() => setSidebarOpen(false)}
-              aria-label="Fechar menu de módulos"
-            />
-            <aside className="relative w-72 max-w-[85%] h-dvh bg-[#0F2E5C] text-white overflow-y-auto">
-              <SidebarContent
-                activeModule={activeModule}
-                onSelect={(id) => {
-                  setActiveModule(id)
-                  setSidebarOpen(false)
-                }}
-                counts={{ stores: stores.length, orders: orders.length }}
-              />
-            </aside>
-          </div>
-        )}
-
-        <main className="flex-1 min-w-0">
-          <header className="lg:hidden sticky top-0 z-40 bg-[#0F2E5C] text-white p-3 flex items-center justify-between">
-            <button
-              onClick={() => setSidebarOpen(true)}
-              className="p-2 rounded-lg hover:bg-white/10"
-              aria-label="Abrir menu de módulos"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <p className="text-sm font-bold">Central Borali</p>
-            <span className="w-9" aria-hidden="true" />
-          </header>
-
-          <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto">{renderModule()}</div>
-        </main>
-      </div>
-    </div>
-  )
+  return <div className="mx-auto w-full max-w-6xl">{renderModule()}</div>
 
   /* ---------- módulos inline (dados reais já carregados no pai) ---------- */
 
@@ -414,8 +372,8 @@ export const AdminDashboard: React.FC = () => {
         <div>
           <h3 className="font-bold text-slate-900 text-lg">Visão geral</h3>
           <p className="text-xs text-slate-500">
-            Indicadores calculados em tempo real a partir das coleções da plataforma (cities,
-            stores, categories, orders, merchant_dues e audit_log) — nenhum valor fixo no código.
+            Indicadores calculados em tempo real a partir dos dados reais da plataforma — nenhum
+            valor fixo no código. Estabelecimentos demonstrativos ficam fora dos totais comerciais.
           </p>
         </div>
 
@@ -460,13 +418,14 @@ export const AdminDashboard: React.FC = () => {
           <AdminMetricCard
             label="Estabelecimentos demonstrativos"
             value={demoStores}
-            hint="marcador is_demo na base"
+            hint={`${realStoresCount} estabelecimento(s) real(is) fora desta contagem`}
             icon={StoreIcon}
+            iconClass="bg-slate-100 text-slate-500"
           />
           <AdminMetricCard
             label="Trilha de auditoria"
             value={auditRows.length}
-            hint="registros em audit_log"
+            hint="eventos registrados da operação"
             icon={ScrollText}
           />
         </div>
@@ -554,7 +513,6 @@ export const AdminDashboard: React.FC = () => {
               <SelectContent>
                 <SelectItem value="all">Todas</SelectItem>
                 <SelectItem value="approved">Aprovados</SelectItem>
-                <SelectItem value="active">Ativos</SelectItem>
                 <SelectItem value="pending">Aguardando aprovação</SelectItem>
                 <SelectItem value="suspended">Suspensos</SelectItem>
               </SelectContent>
@@ -911,67 +869,6 @@ export const AdminDashboard: React.FC = () => {
       </div>
     )
   }
-}
-
-/* ---------------- componentes de apoio (fora do componente principal) ---------------- */
-
-function SidebarContent({
-  activeModule,
-  onSelect,
-  counts,
-}: {
-  activeModule: AdminModuleId
-  onSelect: (id: AdminModuleId) => void
-  counts: { stores: number; orders: number }
-}) {
-  const groups: Array<'Gestão' | 'Operação' | 'Plataforma'> = ['Gestão', 'Operação', 'Plataforma']
-  return (
-    <div className="flex flex-col h-full">
-      <div className="p-4 border-b border-white/10">
-        <p className="font-bold text-sm">Central Borali</p>
-        <p className="text-[10px] text-white/60">Gestão do marketplace</p>
-      </div>
-      <nav className="flex-1 p-2 space-y-4 overflow-y-auto">
-        {groups.map((g) => (
-          <div key={g}>
-            <p className="px-2 pt-2 pb-1 text-[10px] uppercase tracking-wider text-white/40 font-semibold">
-              {g}
-            </p>
-            <ul className="space-y-0.5">
-              {MODULES.filter((m) => m.group === g).map((m) => {
-                const Icon = m.icon
-                const badgeValue =
-                  m.id === 'stores' ? counts.stores : m.id === 'orders' ? counts.orders : undefined
-                const active = activeModule === m.id
-                return (
-                  <li key={m.id}>
-                    <button
-                      onClick={() => onSelect(m.id)}
-                      aria-current={active ? 'page' : undefined}
-                      className={cn(
-                        'w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left',
-                        active
-                          ? 'bg-white/15 text-white'
-                          : 'text-white/75 hover:bg-white/10 hover:text-white',
-                      )}
-                    >
-                      <Icon className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
-                      <span className="flex-1 truncate">{m.label}</span>
-                      {badgeValue !== undefined && badgeValue > 0 && (
-                        <span className="text-[10px] bg-white/15 rounded-full px-1.5 py-0.5">
-                          {badgeValue}
-                        </span>
-                      )}
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
-    </div>
-  )
 }
 
 export default AdminDashboard
