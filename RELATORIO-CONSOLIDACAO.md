@@ -2,7 +2,7 @@
 
 **Parecer:** a fundação técnica está pronta para revisão no PR #4, com o checkout comercial ainda bloqueado. A branch foi atualizada com a `main` vigente, recebeu o roadmap do PR #5 e foi validada somente em ambiente local descartável.
 
-- `main` incorporada: `9085d41` (v0.0.84).
+- `main` incorporada: `5e783b6` (v0.0.84; auto-commit de configuração após 9085d41).
 - PR #4 revisado: consolidação técnica e acabamento visual preservados.
 - PR #5 incorporado: `0c57b13a29e781b41f7cf27834a4419d2e5cdb21`, roadmap de sete fases e estratégia de marketplace por assinatura.
 - Branch de trabalho: `codex/borali-retomada`; atualização destinada à branch do PR #4, sem merge na `main`.
