@@ -11,6 +11,7 @@ import Login from './pages/Login'
 import { MerchantDashboard } from './pages/MerchantDashboard'
 import { MerchantOrdersPage } from './pages/MerchantOrdersPage'
 import AdminDashboard from './pages/AdminDashboard'
+import RoadmapPage from './pages/RoadmapPage'
 
 import CartPage from './pages/CartPage'
 import ProfilePage from './pages/ProfilePage'
@@ -71,6 +72,9 @@ const App = () => (
                 {/* Painéis Protegidos */}
                 <Route path="/painel-lojista" element={<MerchantDashboard />} />
                 <Route path="/painel-lojista/pedidos" element={<MerchantOrdersPage />} />
+
+                {/* Roadmap oficial do produto */}
+                <Route path="/roadmap" element={<RoadmapPage />} />
 
                 {/* Venda no Borali — cadastro de novos estabelecimentos (mock) */}
                 <Route path="/venda-no-borali" element={<SellOnBoraliPage />} />
