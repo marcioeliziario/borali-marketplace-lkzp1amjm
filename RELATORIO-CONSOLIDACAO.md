@@ -3,7 +3,7 @@
 **Parecer: GO para a próxima etapa de homologação isolada, com o checkout bloqueado.** A habilitação de pedidos reais depende das validações e mudanças estruturais abaixo.
 
 - Base confirmada no GitHub: `162d6bbaf7b6edc10dab448345e8aff5877cb392` (`v0.0.69`).
-- Branch: `codex/consolidacao-tecnica-v0.0.69`, criada diretamente nesse commit. O PR usa `main` como base de comparação. Na abertura, `main` tinha um commit posterior que alterava somente `.skip.config.json`.
+- Branch: `codex/consolidacao-tecnica-v0.0.69`, criada diretamente nesse commit. O PR usa `main` como base de comparação. Na abertura, os dois commits posteriores de `main` alteravam somente `.skip.config.json`.
 - Rodada local: 11 de dezembro de 2026. Node 24.22.3, pnpm 11.25.0, PocketBase 0.36.0, Chromium 156.0.8078.79. Frontend e banco escutaram apenas em loopback. O navegador bloqueou destinos externos, inclusive o script externo do GoSkip. O build recebeu explicitamente a URL local do PocketBase.
 
 ## Verificações
