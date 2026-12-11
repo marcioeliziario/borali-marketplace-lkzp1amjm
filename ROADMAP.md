@@ -1,6 +1,6 @@
 # Roadmap oficial — Borali Marketplace
 
-Atualização: 11/12/2026. Referência de QA informada pelo Skip: v0.0.80 (93560f4). Base GitHub da revisão: 93560f43e03fcfddbcfaca7ce115671dcdbb0b75.
+Atualização: 11/12/2026. Referência de QA informada pelo Skip: v0.0.82 (60d8d62). Base GitHub da revisão: 60d8d62.
 
 ## Direção do produto
 

@@ -106,7 +106,7 @@ export const AdminReportsPanel: React.FC<ReportsProps> = ({ orders, stores, citi
     [dues, storeById, cityId],
   )
 
-// `delivered`/`cancelled` are the current backend values. Keep the legacy
+  // `delivered`/`cancelled` are the current backend values. Keep the legacy
   // spellings readable for old records returned by an already populated API.
   const completed = realOrders.filter((o) => ['delivered', 'completed'].includes(String(o.status)))
   const canceled = realOrders.filter((o) => ['cancelled', 'canceled'].includes(String(o.status)))
