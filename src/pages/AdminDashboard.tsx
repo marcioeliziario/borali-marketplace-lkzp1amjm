@@ -18,6 +18,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Card, CardContent } from '@/components/ui/card'
 import {
   Select,
@@ -30,6 +37,12 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { PAGE_SIZE, StatusBadge, Pagination, demoBadge } from '@/components/admin/AdminShared'
 import { AdminMetricCard } from '@/components/admin/AdminMetricCard'
 import { DuesAdminPanel } from '@/components/admin/DuesAdminPanel'
+import { DuesFinancialView } from '@/components/admin/DuesFinancialView'
+import {
+  ConfirmActionDialog,
+  type ConfirmActionKind,
+  type ConfirmActionConfig,
+} from '@/components/admin/ConfirmActionDialog'
 
 import { AdminOrdersPanel } from '@/components/admin/AdminOrdersPanel'
 import { AdminHealthPanel } from '@/components/admin/AdminHealthPanel'
@@ -68,6 +81,7 @@ type AdminModuleId =
   | 'customers'
   | 'orders'
   | 'finance'
+  | 'dues-admin'
   | 'solicitacoes'
   | 'reports'
   | 'central-catalog'
@@ -85,6 +99,7 @@ const MODULE_SLUGS: Record<Exclude<AdminModuleId, 'overview'>, string> = {
   customers: 'clientes',
   orders: 'pedidos',
   finance: 'mensalidades',
+  'dues-admin': 'gestao-mensalidades',
   solicitacoes: 'solicitacoes',
   reports: 'relatorios',
   'central-catalog': 'catalogo-central',
@@ -137,6 +152,7 @@ export const AdminDashboard: React.FC = () => {
   // Filtros — estabelecimentos
   const [storeQuery, setStoreQuery] = useState('')
   const [storeStatusFilter, setStoreStatusFilter] = useState('all')
+  const [storeCityFilter, setStoreCityFilter] = useState('all')
   const [storePage, setStorePage] = useState(1)
 
   // Filtros — auditoria
@@ -208,33 +224,71 @@ export const AdminDashboard: React.FC = () => {
     await loadCore()
   }, [loadCore])
 
-  const handleApprove = async (store: Store) => {
+  // ---- Histórico de alterações por estabelecimento (leitura audit_log) ----
+  const [historyStore, setHistoryStore] = useState<Store | null>(null)
+
+  // ---- Confirmação sensível de aprovar/suspender (sempre via diálogo) ----
+  const [confirmAction, setConfirmAction] = useState<{
+    kind: ConfirmActionKind
+    store: Store
+    busy: boolean
+  } | null>(null)
+
+  const openConfirm = (kind: ConfirmActionKind, store: Store) => {
+    setConfirmAction({
+      kind,
+      store,
+      busy: false,
+    })
+  }
+
+  const runConfirmedAction = async () => {
+    if (!confirmAction) return
+    const { kind, store } = confirmAction
+    setConfirmAction({ ...confirmAction, busy: true })
     try {
-      await approveStore(store.id)
-      logAudit('store.approve', 'stores', store.id, { name: store.name })
-      toast({ title: 'Estabelecimento aprovado', description: store.name })
+      if (kind === 'approve') {
+        await approveStore(store.id)
+        logAudit('store.approve', 'stores', store.id, { name: store.name })
+        toast({ title: 'Estabelecimento aprovado', description: store.name })
+      } else {
+        await suspendStore(store.id)
+        logAudit('store.suspend', 'stores', store.id, { name: store.name })
+        toast({ title: 'Estabelecimento suspenso', description: store.name })
+      }
       await refreshStores()
+      setConfirmAction(null)
     } catch (err: any) {
-      toast({ variant: 'destructive', title: 'Erro ao aprovar', description: err?.message })
+      toast({
+        variant: 'destructive',
+        title: kind === 'approve' ? 'Erro ao aprovar' : 'Erro ao suspender',
+        description: err?.message,
+      })
+      setConfirmAction(null)
     }
   }
 
-  const handleSuspend = async (store: Store) => {
-    try {
-      await suspendStore(store.id)
-      logAudit('store.suspend', 'stores', store.id, { name: store.name })
-      toast({ title: 'Estabelecimento suspenso', description: store.name })
-      await refreshStores()
-    } catch (err: any) {
-      toast({ variant: 'destructive', title: 'Erro ao suspender', description: err?.message })
-    }
-  }
+  const confirmConfig: ConfirmActionConfig | null = confirmAction
+    ? confirmAction.kind === 'approve'
+      ? {
+          title: 'Aprovar estabelecimento?',
+          description: `"${confirmAction.store.name}" passa a operar no marketplace imediatamente. A ação é registrada na trilha de auditoria.`,
+          confirmLabel: 'Aprovar agora',
+        }
+      : {
+          title: 'Suspender estabelecimento?',
+          description: `"${confirmAction.store.name}" sai do ar na vitrine e deixa de receber pedidos até ser reativado. A ação é registrada na trilha de auditoria.`,
+          confirmLabel: 'Suspender agora',
+          destructive: true,
+        }
+    : null
 
   // ---- Estabelecimentos: filtro + paginação + CSV ----
   const filteredStores = useMemo(() => {
     const q = storeQuery.trim().toLowerCase()
     return stores.filter((s) => {
       if (storeStatusFilter !== 'all' && s.status !== storeStatusFilter) return false
+      if (storeCityFilter !== 'all' && s.city_id !== storeCityFilter) return false
       if (!q) return true
       return (
         s.name?.toLowerCase().includes(q) ||
@@ -242,7 +296,7 @@ export const AdminDashboard: React.FC = () => {
         s.expand?.city_id?.name?.toLowerCase().includes(q)
       )
     })
-  }, [stores, storeQuery, storeStatusFilter])
+  }, [stores, storeQuery, storeStatusFilter, storeCityFilter])
 
   const storePages = Math.max(1, Math.ceil(filteredStores.length / PAGE_SIZE))
   const safeStorePage = Math.min(storePage, storePages)
@@ -312,7 +366,8 @@ export const AdminDashboard: React.FC = () => {
 
   const activeStores = stores.filter((s) => s.status === 'approved').length
   const suspendedStores = stores.filter((s) => s.status === 'suspended').length
-  const demoStores = stores.filter((s) => s.is_demo).length
+  const rejectedStores = stores.filter((s) => s.status === 'rejected').length
+  const demoStores = stores.filter((s) => s.is_demo || /^\[DEMO\]/i.test(s.name || '')).length
   const realStoresCount = stores.length - demoStores
 
   const renderModule = () => {
@@ -326,6 +381,8 @@ export const AdminDashboard: React.FC = () => {
       case 'orders':
         return <AdminOrdersPanel />
       case 'finance':
+        return <DuesFinancialView dues={dues} stores={stores} />
+      case 'dues-admin':
         return <DuesAdminPanel stores={stores} />
       case 'solicitacoes':
         return <StoreApplicationsAdminPanel />
@@ -361,9 +418,89 @@ export const AdminDashboard: React.FC = () => {
     }
   }
 
-  return <div className="mx-auto w-full max-w-6xl">{renderModule()}</div>
+  return (
+    <div className="mx-auto w-full max-w-6xl">
+      {renderModule()}
+      <ConfirmActionDialog
+        open={confirmAction !== null}
+        config={confirmConfig}
+        busy={confirmAction?.busy}
+        onConfirm={runConfirmedAction}
+        onOpenChange={(open) => {
+          if (!open) setConfirmAction(null)
+        }}
+      />
+      <StoreHistoryDialog
+        store={historyStore}
+        auditRows={auditRows}
+        onClose={() => setHistoryStore(null)}
+      />
+    </div>
+  )
 
   /* ---------- módulos inline (dados reais já carregados no pai) ---------- */
+
+  /** Histórico de alterações de um estabelecimento — leitura do audit_log real. */
+  function StoreHistoryDialog({
+    store,
+    auditRows,
+    onClose,
+  }: {
+    store: Store | null
+    auditRows: any[]
+    onClose: () => void
+  }) {
+    const entries = React.useMemo(() => {
+      if (!store) return []
+      return auditRows
+        .filter(
+          (r) =>
+            r.record_id === store.id || (r.collection === 'stores' && r.record_id === store.id),
+        )
+        .sort((a, b) => (a.created < b.created ? 1 : -1))
+        .slice(0, 50)
+    }, [store, auditRows])
+
+    return (
+      <Dialog open={store !== null} onOpenChange={(open) => !open && onClose()}>
+        <DialogContent className="max-w-lg max-h-[80dvh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Histórico de alterações</DialogTitle>
+            <DialogDescription>
+              {store ? store.name : ''} — eventos registrados na trilha de auditoria (somente
+              leitura).
+            </DialogDescription>
+          </DialogHeader>
+          {entries.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4">
+              Nenhum evento registrado para este estabelecimento ainda. Aprovações, suspensões e
+              outras ações aparecem aqui conforme forem executadas.
+            </p>
+          ) : (
+            <ul className="space-y-2 py-2">
+              {entries.map((r) => (
+                <li
+                  key={r.id}
+                  className="border border-slate-100 rounded-lg p-2.5 text-xs space-y-0.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <code className="font-mono text-[11px] text-[#1754AE]">{r.action}</code>
+                    <span className="text-[10px] text-slate-400">
+                      {r.created ? new Date(r.created).toLocaleString('pt-BR') : '—'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    {r.user_email || r.user_id || 'sistema'}
+                    {r.role ? ` • ${r.role}` : ''}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DialogContent>
+      </Dialog>
+    )
+  }
 
   function OverviewModule() {
     const activeCities = cities.filter((c) => c.is_active).length
@@ -386,8 +523,8 @@ export const AdminDashboard: React.FC = () => {
           />
           <AdminMetricCard
             label="Estabelecimentos"
-            value={stores.length}
-            hint={`${activeStores} em operação • ${suspendedStores} suspenso(s)`}
+            value={realStoresCount}
+            hint={`${activeStores} em operação • ${suspendedStores} suspenso(s)${rejectedStores ? ` • ${rejectedStores} rejeitado(s)` : ''}`}
             icon={StoreIcon}
           />
           <AdminMetricCard label="Pedidos" value={orders.length} icon={ShoppingBag} />
@@ -459,6 +596,22 @@ export const AdminDashboard: React.FC = () => {
             size="sm"
             variant="outline"
             className="text-xs"
+            onClick={() => setActiveModule('solicitacoes')}
+          >
+            Solicitações de loja
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs"
+            onClick={() => setActiveModule('reports')}
+          >
+            Relatórios
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs"
             onClick={() => setActiveModule('audit')}
           >
             Trilha de auditoria
@@ -515,6 +668,29 @@ export const AdminDashboard: React.FC = () => {
                 <SelectItem value="approved">Aprovados</SelectItem>
                 <SelectItem value="pending">Aguardando aprovação</SelectItem>
                 <SelectItem value="suspended">Suspensos</SelectItem>
+                <SelectItem value="rejected">Rejeitados</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5 sm:w-44">
+            <Label htmlFor="stores-city">Cidade</Label>
+            <Select
+              value={storeCityFilter}
+              onValueChange={(v) => {
+                setStoreCityFilter(v)
+                setStorePage(1)
+              }}
+            >
+              <SelectTrigger id="stores-city">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas as cidades</SelectItem>
+                {cities.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name} — {c.state}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -559,7 +735,7 @@ export const AdminDashboard: React.FC = () => {
                             size="sm"
                             variant="outline"
                             className="text-[11px] h-7"
-                            onClick={() => handleApprove(s)}
+                            onClick={() => openConfirm('approve', s)}
                           >
                             <CheckCircle2 className="w-3 h-3 mr-1 text-emerald-600" /> Aprovar
                           </Button>
@@ -569,11 +745,20 @@ export const AdminDashboard: React.FC = () => {
                             size="sm"
                             variant="outline"
                             className="text-[11px] h-7"
-                            onClick={() => handleSuspend(s)}
+                            onClick={() => openConfirm('suspend', s)}
                           >
                             <PauseCircle className="w-3 h-3 mr-1 text-amber-600" /> Suspender
                           </Button>
                         )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-[11px] h-7"
+                          aria-label={`Histórico de alterações de ${s.name}`}
+                          onClick={() => setHistoryStore(s)}
+                        >
+                          <History className="w-3 h-3 mr-1" /> Histórico
+                        </Button>
                       </td>
                     </tr>
                   ))}
@@ -594,13 +779,13 @@ export const AdminDashboard: React.FC = () => {
                     <p className="text-[11px] text-slate-500">
                       {s.expand?.city_id?.name || s.city_id}
                     </p>
-                    <div className="flex gap-2 pt-1">
+                    <div className="flex flex-wrap gap-2 pt-1">
                       {s.status !== 'approved' && (
                         <Button
                           size="sm"
                           variant="outline"
                           className="text-[11px] h-8"
-                          onClick={() => handleApprove(s)}
+                          onClick={() => openConfirm('approve', s)}
                         >
                           <CheckCircle2 className="w-3 h-3 mr-1 text-emerald-600" /> Aprovar
                         </Button>
@@ -610,11 +795,20 @@ export const AdminDashboard: React.FC = () => {
                           size="sm"
                           variant="outline"
                           className="text-[11px] h-8"
-                          onClick={() => handleSuspend(s)}
+                          onClick={() => openConfirm('suspend', s)}
                         >
                           <PauseCircle className="w-3 h-3 mr-1 text-amber-600" /> Suspender
                         </Button>
                       )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-[11px] h-8"
+                        aria-label={`Histórico de alterações de ${s.name}`}
+                        onClick={() => setHistoryStore(s)}
+                      >
+                        <History className="w-3 h-3 mr-1" /> Histórico
+                      </Button>
                     </div>
                   </CardContent>
                 </Card>
