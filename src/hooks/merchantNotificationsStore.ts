@@ -86,6 +86,7 @@ function savePrefs(prefs: NotificationPrefs) {
 let prefs: NotificationPrefs = { soundEnabled: false }
 let orders: Order[] = []
 let loading = false
+let refreshGeneration = 0
 let connection: RealtimeConnectionState = 'connecting'
 let lastAlertAt: number | null = null
 
@@ -315,16 +316,20 @@ function mergeOrder(queue: Order[], incoming: Order): Order[] {
 export async function refreshStore(): Promise<void> {
   const storeId = boundStoreId
   if (!storeId) return
-  const sid = sessionUserId
+  const generation = ++refreshGeneration
+  const before = new Map(orders.map((order) => [order.id, order]))
   loading = true
   emit()
   try {
     const list = await getStoreOrders(storeId)
-    if (sessionUserId !== sid || boundStoreId !== storeId) return // sessão mudou no meio
+    if (generation !== refreshGeneration) return
     list.forEach((o) => alertedIds.add(o.id)) // conhecidos → dedupe de som
-    orders = list
+    // Um snapshot iniciado antes do evento não pode desfazer o pedido recebido por SSE.
+    orders = orders.reduce((snapshot, order) => (
+      before.get(order.id) === order ? snapshot : mergeOrder(snapshot, order)
+    ), list)
   } finally {
-    if (sessionUserId === sid && boundStoreId === storeId) {
+    if (generation === refreshGeneration) {
       loading = false
       emit()
     }
@@ -441,6 +446,7 @@ function startPolling() {
  * um novo login de outra loja começa zerado, sem herdar nada.
  */
 export function resetNotifications() {
+  refreshGeneration++
   boundStoreId = null
   refCount = 0
   if (unsubscribeFn) {

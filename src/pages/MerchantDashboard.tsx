@@ -124,7 +124,7 @@ export const MerchantDashboard: React.FC = () => {
   useMerchantOnboardingPWA(view === 'onboarding')
 
   useEffect(() => {
-    if (!user?.store_id) return
+    if (user?.role !== 'merchant' || !user.store_id) return
     let cancelled = false
     const load = async () => {
       setLoading(true)
@@ -156,7 +156,7 @@ export const MerchantDashboard: React.FC = () => {
     return () => {
       cancelled = true
     }
-  }, [user?.store_id, toast])
+  }, [user?.role, user?.store_id, toast])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -365,7 +365,7 @@ export const MerchantDashboard: React.FC = () => {
   const photoUrl = (p: Product, filename: string) =>
     `${pb.baseUrl}/api/files/products/${p.id}/${filename}`
 
-  if (!user?.store_id) {
+  if (user?.role !== 'merchant' || !user.store_id) {
     return (
       <div className="container mx-auto px-4 py-16 text-center">
         <StoreIcon className="w-12 h-12 mx-auto text-slate-300 mb-4" />
@@ -911,39 +911,43 @@ export const MerchantDashboard: React.FC = () => {
       </div>
 
       {/* Modais */}
-      <ProductFormModal
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        storeId={store!.id}
-        storeCategories={categories}
-        editing={editing}
-        onSaved={handleSaved}
-      />
-      <CategoryManagerModal
-        open={catManagerOpen}
-        onOpenChange={setCatManagerOpen}
-        storeId={store!.id}
-        categories={categories}
-        onChange={setCategories}
-      />
-      <StockAdjustModal
-        open={stockOpen}
-        onOpenChange={setStockOpen}
-        product={stockProduct}
-        storeId={store!.id}
-        onAdjusted={handleStockAdjusted}
-      />
-      <CSVImportModal
-        open={csvImportOpen}
-        onOpenChange={setCsvImportOpen}
-        storeId={store!.id}
-        existing={products}
-        categories={categories}
-        onImported={async () => {
-          const fresh = await getMerchantProducts(store!.id)
-          setProducts(fresh)
-        }}
-      />
+      {store?.id === user.store_id && (
+        <>
+          <ProductFormModal
+            open={formOpen}
+            onOpenChange={setFormOpen}
+            storeId={store.id}
+            storeCategories={categories}
+            editing={editing}
+            onSaved={handleSaved}
+          />
+          <CategoryManagerModal
+            open={catManagerOpen}
+            onOpenChange={setCatManagerOpen}
+            storeId={store.id}
+            categories={categories}
+            onChange={setCategories}
+          />
+          <StockAdjustModal
+            open={stockOpen}
+            onOpenChange={setStockOpen}
+            product={stockProduct}
+            storeId={store.id}
+            onAdjusted={handleStockAdjusted}
+          />
+          <CSVImportModal
+            open={csvImportOpen}
+            onOpenChange={setCsvImportOpen}
+            storeId={store.id}
+            existing={products}
+            categories={categories}
+            onImported={async () => {
+              const fresh = await getMerchantProducts(store.id)
+              setProducts(fresh)
+            }}
+          />
+        </>
+      )}
 
       {/* Edição rápida (fotos / variações / complementos) */}
       {quickEdit && (

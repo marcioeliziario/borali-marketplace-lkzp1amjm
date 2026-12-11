@@ -30,7 +30,7 @@ routerAdd(
   'POST',
   '/backend/v1/borali/orders',
   (e) => {
-    const info = e.requestInfo // PROPRIEDADE, não função
+    const info = typeof e.requestInfo === 'function' ? e.requestInfo() : e.requestInfo
     // Neste JSVM o token autentica (requireAuth passa, auth-refresh = 200), mas
     // info.auth chega VAZIO no handler — usar e.auth como fonte primária.
     const auth = e.auth || (info && info.auth) || null
@@ -58,7 +58,6 @@ routerAdd(
       return Number.isFinite(n) ? n : 0
     }
     const round2 = (n) => Math.round(n * 100) / 100
-    const isPrivilegedRole = (r) => r === 'admin' || r === 'merchant'
     const uniqueStrings = (arr) => {
       const seen = {}
       const out = []
@@ -119,29 +118,18 @@ routerAdd(
       created: order.getString('created'),
       updated: order.getString('updated'),
     })
-    // Número sequencial diário por loja: BOR-YYYYMMDD-NNNN
+    // A sequência diária é global, assim como o índice de order_number.
     const generateOrderNumber = (txApp) => {
-      const d = new Date()
-      const ymd =
-        d.getFullYear() +
-        String(d.getMonth() + 1).padStart(2, '0') +
-        String(d.getDate()).padStart(2, '0')
-      let seq = 0
-      try {
-        const dayStart = ymd.slice(0, 4) + '-' + ymd.slice(4, 6) + '-' + ymd.slice(6, 8)
-        const todays = txApp.findRecordsByFilter(
-          'orders',
-          'store_id = {:sid} && created >= {:start}',
-          '-created',
-          0,
-          0,
-          { sid: storeId, start: dayStart + ' 00:00:00.000Z' },
-        )
-        seq = todays ? todays.length : 0
-      } catch (_) {
-        seq = 0
+      const prefix = 'BOR-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-'
+      const todays = txApp.findRecordsByFilter(
+        'orders', 'order_number ~ {:prefix}', '', 0, 0, { prefix },
+      )
+      let highest = 0
+      for (const previous of todays) {
+        const number = previous.getString('order_number')
+        if (number.startsWith(prefix)) highest = Math.max(highest, Number(number.slice(prefix.length)) || 0)
       }
-      return 'BOR-' + ymd + '-' + String(seq + 1).padStart(4, '0')
+      return prefix + String(highest + 1).padStart(4, '0')
     }
     // Compat com a coluna JSON legada `items` do pedido (leitura pela UI 2B)
     const buildLegacyItemsJson = (list) =>
@@ -174,15 +162,14 @@ routerAdd(
       }
     }
 
-    const existing = findExisting()
-    if (existing) {
-      if (
-        !isPrivilegedRole(role) &&
-        existing.getString('customer_id') &&
-        existing.getString('customer_id') !== auth.get('id')
-      ) {
+    const checkReplayOwner = (existing) => {
+      if (existing.getString('customer_id') !== auth.getString('id')) {
         throw new ForbiddenError('Esta chave de idempotência pertence a outro cliente.')
       }
+    }
+    const existing = findExisting()
+    if (existing) {
+      checkReplayOwner(existing)
       return e.json(200, { order: serializeOrder(existing), idempotent_replay: true })
     }
 
@@ -191,13 +178,16 @@ routerAdd(
     // ------------------------------------------------------------------
     let blocked = false
     try {
+      // Do quarto dia em diante, mesmo antes do próximo ciclo diário.
+      const cutoff = new Date(nowMs - 3 * 3600000 - 3 * 86400000)
+        .toISOString().slice(0, 10) + ' 00:00:00.000Z'
       const recs = $app.findRecordsByFilter(
         'merchant_dues',
-        "store_id = {:sid} && status = 'bloqueada'",
+        "store_id = {:sid} && is_exempt = false && (status = 'bloqueada' || (status != 'paga' && status != 'isenta' && due_date < {:cutoff}))",
         '',
         1,
         0,
-        { sid: storeId },
+        { sid: storeId, cutoff },
       )
       blocked = recs && recs.length > 0
     } catch (err) {
@@ -252,7 +242,7 @@ routerAdd(
         settings.set('accepts_pix', !!store.get('accepts_pix'))
         settings.set('accepts_cash', !!store.get('accepts_cash'))
         settings.set('accepts_card_on_delivery', !!store.get('accepts_card_on_delivery'))
-        settings.set('accepts_card_online', settings.getBool('accepts_card_on_delivery'))
+        settings.set('accepts_card_online', false)
         $app.save(settings)
       } catch (err) {
         console.log('orders hook: falha ao criar store_settings: ' + err)
@@ -515,159 +505,150 @@ routerAdd(
     // ------------------------------------------------------------------
     let order = null
     let replayed = false
-    const createErr = $app.runInTransaction((txApp) => {
-      try {
-        // Baixa transacional de estoque — nunca negativa
-        for (const it of itemsToCreate) {
-          if (!it.trackStock) continue
-          let rec
-          try {
-            rec = txApp.findRecordById('products', it.productId)
-          } catch (_) {
-            return 'Produto não encontrado no fechamento: ' + it.productId
-          }
-          const current = toNumber(rec.get('stock'))
-          if (it.quantity > current) {
-            return (
-              'Estoque insuficiente para ' +
-              it.name +
-              ' (disponível: ' +
-              current +
-              ' ' +
-              it.unit +
-              ').'
-            )
-          }
-          rec.set('stock', round2(current - it.quantity))
-          txApp.save(rec)
-          try {
-            const mvCol = txApp.findCollectionByNameOrId('stock_movements')
-            const mv = new Record(mvCol)
-            mv.set('store_id', storeId)
-            mv.set('product_id', it.productId)
-            mv.set('variation_key', it.variationKey || '')
-            mv.set('delta', -it.quantity)
-            mv.set('result_stock', round2(current - it.quantity))
-            mv.set('reason', 'Pedido (baixa automática)')
-            mv.set('user_email', auth.getString('email'))
-            txApp.save(mv)
-          } catch (_) {}
-        }
+    $app.runInTransaction((txApp) => {
+      // A chave precisa ser verificada antes de qualquer baixa.
+      const duplicates = txApp.findRecordsByFilter(
+        'orders',
+        'store_id = {:sid} && idempotency_key = {:key}',
+        '', 1, 0, { sid: storeId, key: idempotencyKey },
+      )
+      if (duplicates.length) {
+        order = duplicates[0]
+        checkReplayOwner(order)
+        replayed = true
+        return
+      }
 
-        // Re-checar idempotência DENTRO da transação (corrida dupla)
+      // Baixa transacional de estoque — nunca negativa
+      for (const it of itemsToCreate) {
+        if (!it.trackStock) continue
+        let rec
         try {
-          const dup = txApp.findFirstRecordByFilter(
-            'orders',
-            'store_id = {:sid} && idempotency_key = {:key}',
-            { sid: storeId, key: idempotencyKey },
+          rec = txApp.findRecordById('products', it.productId)
+        } catch (_) {
+          throw new BadRequestError('Produto não encontrado no fechamento: ' + it.productId)
+        }
+        const current = toNumber(rec.get('stock'))
+        if (it.quantity > current) {
+          throw new BadRequestError(
+            'Estoque insuficiente para ' +
+            it.name +
+            ' (disponível: ' +
+            current +
+            ' ' +
+            it.unit +
+            ').'
           )
-          if (dup) {
-            order = dup
-            replayed = true
-            return null
-          }
-        } catch (_) {}
-
-        const ordersCol = txApp.findCollectionByNameOrId('orders')
-        order = new Record(ordersCol)
-        order.set('order_number', generateOrderNumber(txApp))
-        order.set('store_id', storeId)
-        order.set('customer_id', auth.get('id'))
-        order.set('customer_name', customerName)
-        order.set('customer_phone', customerPhone)
-        order.set('delivery_address', deliveryAddress)
-        order.set('payment_method', paymentMethod)
-        order.set('subtotal', subtotal)
-        order.set('delivery_fee', appliedFee)
-        order.set('total', total)
-        order.set('items', buildLegacyItemsJson(itemsToCreate))
-        order.set('status', 'awaiting_confirmation')
-        order.set('status_history', [
-          { status: 'awaiting_confirmation', timestamp: new Date().toISOString() },
-        ])
-        order.set('notes', String(body.notes || '').slice(0, 1000))
-        order.set('fulfillment_type', fulfillment)
-        order.set('pickup_name', pickupName)
-        order.set('pickup_notes', pickupNotes)
-        order.set('customer_note', String(body.customer_note || '').slice(0, 1000))
-        order.set('cancel_reason', '')
-        order.set('idempotency_key', idempotencyKey)
-        order.set('total_items', totalItems)
-        txApp.save(order)
-
-        // Snapshot congelado em order_items
-        const itemsCol = txApp.findCollectionByNameOrId('order_items')
-        for (const it of itemsToCreate) {
-          const rec = new Record(itemsCol)
-          rec.set('order_id', order.get('id'))
-          rec.set('store_id', storeId)
-          rec.set('product_id', it.productId)
-          rec.set('product_name', it.name)
-          rec.set('product_image_url', it.imageUrl)
-          rec.set('unit', it.unit)
-          rec.set('variation_key', it.variationKey)
-          rec.set('variation_name', it.variationName)
-          rec.set('complement_ids', it.complementIds)
-          rec.set('complement_names', it.complementNames)
-          rec.set('complement_extra', it.complementExtra)
-          rec.set('variation_price', it.variationPrice)
-          rec.set('quantity', it.quantity)
-          rec.set('unit_price', it.unitPrice)
-          rec.set('total_price', it.lineTotal)
-          rec.set('line_note', it.lineNote)
-          txApp.save(rec)
         }
-
-        // Histórico de status
-        try {
-          const histCol = txApp.findCollectionByNameOrId('order_status_history')
-          const h = new Record(histCol)
-          h.set('order_id', order.get('id'))
-          h.set('store_id', storeId)
-          h.set('from_status', '')
-          h.set('to_status', 'awaiting_confirmation')
-          h.set('changed_by_id', auth.get('id'))
-          h.set('changed_by_email', auth.getString('email'))
-          h.set('changed_by_role', role)
-          h.set('reason', 'Pedido criado')
-          txApp.save(h)
-        } catch (err) {
-          console.log('orders hook: falha ao gravar histórico: ' + err)
+        rec.set('stock', round2(current - it.quantity))
+        txApp.save(rec)
+        {
+          const mvCol = txApp.findCollectionByNameOrId('stock_movements')
+          const mv = new Record(mvCol)
+          mv.set('store_id', storeId)
+          mv.set('product_id', it.productId)
+          mv.set('variation_key', it.variationKey || '')
+          mv.set('delta', -it.quantity)
+          mv.set('result_stock', round2(current - it.quantity))
+          mv.set('reason', 'Pedido (baixa automática)')
+          mv.set('user_email', auth.getString('email'))
+          txApp.save(mv)
         }
+      }
 
-        // Auditoria
-        try {
-          const logCol = txApp.findCollectionByNameOrId('audit_log')
-          const log = new Record(logCol)
-          log.set('action', 'order.created')
-          log.set('resource', 'orders')
-          log.set('resource_id', order.get('id'))
-          log.set('user_id', auth.get('id'))
-          log.set('user_email', auth.getString('email'))
-          log.set('user_role', role)
-          log.set('details', {
-            order_number: order.getString('order_number'),
-            store_id: storeId,
-            subtotal: subtotal,
-            delivery_fee: appliedFee,
-            total: total,
-            total_items: totalItems,
-            fulfillment: fulfillment,
-            payment_method: paymentMethod,
-          })
-          txApp.save(log)
-        } catch (err) {
-          console.log('orders hook: falha ao gravar audit_log: ' + err)
-        }
-        return null
+      const ordersCol = txApp.findCollectionByNameOrId('orders')
+      order = new Record(ordersCol)
+      order.set('order_number', generateOrderNumber(txApp))
+      order.set('store_id', storeId)
+      order.set('customer_id', auth.get('id'))
+      order.set('customer_name', customerName)
+      order.set('customer_phone', customerPhone)
+      order.set('delivery_address', deliveryAddress)
+      order.set('payment_method', paymentMethod)
+      order.set('subtotal', subtotal)
+      order.set('delivery_fee', appliedFee)
+      order.set('total', total)
+      order.set('items', buildLegacyItemsJson(itemsToCreate))
+      order.set('status', 'awaiting_confirmation')
+      order.set('status_history', [
+        { status: 'awaiting_confirmation', timestamp: new Date().toISOString() },
+      ])
+      order.set('notes', String(body.notes || '').slice(0, 1000))
+      order.set('fulfillment_type', fulfillment)
+      order.set('pickup_name', pickupName)
+      order.set('pickup_notes', pickupNotes)
+      order.set('customer_note', String(body.customer_note || '').slice(0, 1000))
+      order.set('cancel_reason', '')
+      order.set('idempotency_key', idempotencyKey)
+      order.set('total_items', totalItems)
+      txApp.save(order)
+
+      // Snapshot congelado em order_items
+      const itemsCol = txApp.findCollectionByNameOrId('order_items')
+      for (const it of itemsToCreate) {
+        const rec = new Record(itemsCol)
+        rec.set('order_id', order.get('id'))
+        rec.set('store_id', storeId)
+        rec.set('product_id', it.productId)
+        rec.set('product_name', it.name)
+        rec.set('product_image_url', it.imageUrl)
+        rec.set('unit', it.unit)
+        rec.set('variation_key', it.variationKey)
+        rec.set('variation_name', it.variationName)
+        rec.set('complement_ids', it.complementIds)
+        rec.set('complement_names', it.complementNames)
+        rec.set('complement_extra', it.complementExtra)
+        rec.set('variation_price', it.variationPrice)
+        rec.set('quantity', it.quantity)
+        rec.set('unit_price', it.unitPrice)
+        rec.set('total_price', it.lineTotal)
+        rec.set('line_note', it.lineNote)
+        txApp.save(rec)
+      }
+
+      // Histórico de status
+      try {
+        const histCol = txApp.findCollectionByNameOrId('order_status_history')
+        const h = new Record(histCol)
+        h.set('order_id', order.get('id'))
+        h.set('store_id', storeId)
+        h.set('from_status', '')
+        h.set('to_status', 'awaiting_confirmation')
+        h.set('changed_by_id', auth.get('id'))
+        h.set('changed_by_email', auth.getString('email'))
+        h.set('changed_by_role', role)
+        h.set('reason', 'Pedido criado')
+        txApp.save(h)
       } catch (err) {
-        return String(err)
+        console.log('orders hook: falha ao gravar histórico: ' + err)
+      }
+
+      // Auditoria
+      try {
+        const logCol = txApp.findCollectionByNameOrId('audit_log')
+        const log = new Record(logCol)
+        log.set('action', 'order.created')
+        log.set('resource', 'orders')
+        log.set('resource_id', order.get('id'))
+        log.set('user_id', auth.get('id'))
+        log.set('user_email', auth.getString('email'))
+        log.set('user_role', role)
+        log.set('details', {
+          order_number: order.getString('order_number'),
+          store_id: storeId,
+          subtotal: subtotal,
+          delivery_fee: appliedFee,
+          total: total,
+          total_items: totalItems,
+          fulfillment: fulfillment,
+          payment_method: paymentMethod,
+        })
+        txApp.save(log)
+      } catch (err) {
+        console.log('orders hook: falha ao gravar audit_log: ' + err)
       }
     })
 
-    if (createErr) {
-      throw new BadRequestError(createErr)
-    }
     if (!order) {
       throw new BadRequestError('Falha ao criar o pedido (sem erro explícito).')
     }
@@ -691,7 +672,7 @@ onRecordUpdateRequest((e) => {
     return
   }
 
-  const info = e.requestInfo
+  const info = typeof e.requestInfo === 'function' ? e.requestInfo() : e.requestInfo
   const auth = (info && info.auth) || null
   const role = auth ? String(auth.getString('role') || '') : ''
   const isStaff = role === 'admin' || role === 'merchant'

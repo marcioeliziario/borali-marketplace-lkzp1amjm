@@ -27,7 +27,7 @@ async function firstByFilter(adminToken, collection, filter) {
 async function create(adminToken, collection, body) {
   const res = await admin('POST', '/api/collections/' + collection + '/records', adminToken, body)
   if (res.status !== 200 && res.status !== 201) {
-    throw new Error('criar ' + collection + ' falhou (' + res.status + '): ' + res.error)
+    throw new Error('criar ' + collection + ' falhou (' + res.status + '): ' + res.error + ' ' + JSON.stringify(res.data?.data))
   }
   return res.data
 }
@@ -87,6 +87,7 @@ async function cleanup(adminToken, tag) {
       await admin('DELETE', '/api/collections/orders/records/' + o.id, adminToken)
     }
 
+    await wipe(adminToken, 'stock_movements', "store_id = '" + storeId + "'")
     await wipe(adminToken, 'merchant_dues', "store_id = '" + storeId + "'")
     await wipe(adminToken, 'store_settings', "store_id = '" + storeId + "'")
     await wipe(adminToken, 'products', "store_id = '" + storeId + "'")
@@ -95,6 +96,8 @@ async function cleanup(adminToken, tag) {
 
   // 2) usuários sintéticos (por email)
   await wipe(adminToken, 'users', "email ~ '" + like + "'")
+  await wipe(adminToken, 'categories', "slug ~ '" + like + "'")
+  await wipe(adminToken, 'cities', "slug ~ '" + like + "'")
 }
 
 async function wipe(adminToken, collection, filter) {
@@ -121,9 +124,9 @@ async function setup(adminToken, tag) {
   // cidade + categoria sintéticas (idempotente: reusa se existir)
   const tagName = 'HMLG-EXT-' + tag
   let city = await firstByFilter(adminToken, 'cities', "name = '" + tagName + "'")
-  if (!city) city = await create(adminToken, 'cities', { name: tagName, state: 'PA' })
+  if (!city) city = await create(adminToken, 'cities', { name: tagName, slug: slug('city'), state: 'PA', is_active: true })
   let category = await firstByFilter(adminToken, 'categories', "name = '" + tagName + "'")
-  if (!category) category = await create(adminToken, 'categories', { name: tagName })
+  if (!category) category = await create(adminToken, 'categories', { name: tagName, slug: slug('category'), is_active: true })
 
   // usuários: cliente 1, cliente 2, lojista
   const password = 'Hmlg' + suffix + '!23'
@@ -161,7 +164,7 @@ async function setup(adminToken, tag) {
     description: 'Loja sintética da suíte externa de homologação',
     status: 'approved',
     is_active: true,
-    delivery_type: 'delivery',
+    delivery_type: 'fixed',
     delivery_fee: 7.5,
     min_order_value: 0,
     accepts_pix: true,
@@ -169,6 +172,9 @@ async function setup(adminToken, tag) {
     accepts_card_on_delivery: true,
     accepts_card_online: false,
   })
+
+  const linked = await admin('PATCH', '/api/collections/users/records/' + merchant.id, adminToken, { store_id: store.id })
+  if (linked.status !== 200) throw new Error('Falha ao vincular lojista sintético: ' + linked.error)
 
   // store_settings exigidos pelo hook orders.pb.js
   const settings = await create(adminToken, 'store_settings', {
@@ -273,7 +279,7 @@ async function createDue(adminToken, storeId, fields) {
 /** Atualiza uma mensalidade (ex.: marcar como paga). */
 async function patchDue(adminToken, dueId, fields) {
   const res = await admin('PATCH', '/api/collections/merchant_dues/records/' + dueId, adminToken, fields)
-  if (res.status !== 200) throw new Error('patch merchant_dues falhou: ' + res.error)
+  if (res.status !== 200) throw new Error('patch merchant_dues falhou: ' + res.error + ' ' + JSON.stringify(res.data?.data))
   return res.data
 }
 

@@ -1,6 +1,6 @@
 # Suíte de Homologação Externa — Backend de Pedidos do Borali
 
-Suíte de testes de integração **externa** (HTTP puro, `fetch` nativo do Node ≥ 18) que valida os 12 cenários obrigatórios do backend de pedidos contra um PocketBase **local e descartável**.
+Suíte de testes de integração **externa** (HTTP puro, `fetch` nativo do Node ≥ 18) que valida os 13 verificações nos cenários C1–C12 do backend de pedidos contra um PocketBase **local e descartável**.
 
 > **Importante:** o PocketBase local é descartável e **NÃO tem acesso aos dados de produção**. Nunca aponte `PB_URL` para o Skip Cloud ou qualquer instância real.
 
@@ -37,48 +37,41 @@ unzip pocketbase_0.36.0_linux_amd64.zip
 
 (No macOS troque para `darwin_amd64` / `darwin_arm64`; no Windows, `windows_amd64.zip`.) Consulte https://github.com/pocketbase/pocketbase/releases para a versão mais recente.
 
-### 2. Servir com as migrações e hooks do repo
+### 2. Preparar as migrações e um banco descartável
 
-Do **diretório do projeto** (para que `pocketbase/migrations/` e `pocketbase/hooks/` sejam aplicados automaticamente no serve):
-
-```bash
-cd <raiz do projeto>
-tmp/pb/pocketbase serve --dir=tmp/pb/pb_data \
-  --migrationsDir=pocketbase/migrations \
-  --hooksDir=pocketbase/hooks
-```
-
-O primeiro `serve` aplica automaticamente todas as migrações JS do repositório (0010, 0011, 0012, 0013 etc.) e carrega os hooks (`orders.pb.js`, `dues-cycle.pb.js`).
-
-### 3. Criar o admin local
-
-Abra `http://127.0.0.1:8090/_/` no navegador e crie o superusuário local — ou use a CLI:
+A preparação copia as migrações para um diretório temporário, preserva o schema e omite a carga de dados piloto de 0004, 0005 e 0006. Nenhuma migração histórica do repositório é reescrita.
 
 ```bash
-tmp/pb/pocketbase superuser upsert admin@local.test sualocal123 --dir=tmp/pb/pb_data
+PB_DATA=$(mktemp -d)
+PB_MIGRATIONS=$(node tests/homolog/prepare-migrations.js)
+export PB_URL=http://127.0.0.1:8090
+export PB_ADMIN_EMAIL=admin@local.test
+export PB_ADMIN_PASSWORD="$(openssl rand -hex 16)"
+
+tmp/pb/pocketbase superuser upsert "$PB_ADMIN_EMAIL" "$PB_ADMIN_PASSWORD" \
+  --dir="$PB_DATA" --migrationsDir="$PB_MIGRATIONS"
+tmp/pb/pocketbase serve --http=127.0.0.1:8090 --dir="$PB_DATA" \
+  --migrationsDir="$PB_MIGRATIONS" --hooksDir=pocketbase/hooks
 ```
 
-Essas credenciais são **só do PocketBase local** — nunca use as do Skip Cloud.
+Execute o comando `serve` em segundo plano ou mantenha os mesmos valores de ambiente em outro terminal. Ao terminar, encerre o servidor e descarte os diretórios temporários.
 
 ### 4. Popular, executar e limpar
 
-A suíte cuida de tudo automaticamente: cria fixtures sintéticos (usuários cliente/lojista, loja aprovada, `store_settings`, produtos com estoque, mensalidades) via **admin API HTTP**, executa os 12 cenários e **remove todos os registros sintéticos no teardown** (cleanup verificável — nada além do prefixo `hmlgext-` é tocado).
+A suíte cuida de tudo automaticamente: cria fixtures sintéticos (usuários cliente/lojista, loja aprovada, `store_settings`, produtos com estoque, mensalidades) via **admin API HTTP**, executa as 13 verificações e **remove todos os registros sintéticos no teardown** (cleanup verificável — nada além do prefixo `hmlgext-` é tocado).
 
 ```bash
-export PB_URL=http://127.0.0.1:8090
-export PB_ADMIN_EMAIL=admin@local.test
-export PB_ADMIN_PASSWORD=sualocal123
 node tests/homolog/run.js
 ```
 
-### 5. Comando único recomendado
+### 5. Navegação e PWA
 
 ```bash
-PB_URL=http://127.0.0.1:8090 \
-PB_ADMIN_EMAIL=admin@local.test \
-PB_ADMIN_PASSWORD=sualocal123 \
-node tests/homolog/run.js
+VITE_POCKETBASE_URL="$PB_URL" pnpm build
+pnpm preview --host 127.0.0.1 --port 14174 --strictPort
 ```
+
+Com o preview em execução e as mesmas variáveis de ambiente do PocketBase, rode `node tests/browser/run.js`. Defina `CHROMIUM_PATH` se o Chromium estiver fora de `/usr/bin/chromium`. Rode `node tests/pwa/run.js` para testar os eventos do service worker isoladamente.
 
 ## Saída esperada
 
@@ -86,7 +79,7 @@ node tests/homolog/run.js
 [PASS] C1 — Recálculo server-side: valores do cliente são IGNORADOS
        evidência: HTTP 200 | enviado 0.01/0/0.01 e status=delivered → gravado subtotal=8 fee=7.5 total=15.5 status=awaiting_confirmation
 ...
-RESUMO: 12/12 cenários PASS
+RESUMO: 13/13 cenários PASS
 ```
 
 ## Notas

@@ -31,16 +31,6 @@ cronAdd('borali-dues-cycle', '12 6 * * *', () => {
   // America/Santarem = UTC-3 fixo (sem horário de verão)
   const todayStr = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10)
 
-  const toDateStr = (v) => {
-    if (!v) return ''
-    try {
-      if (typeof v === 'string') return v.slice(0, 10)
-      return new Date(v).toISOString().slice(0, 10)
-    } catch (_) {
-      return ''
-    }
-  }
-
   const daysBetween = (a, b) => {
     const da = new Date(a + 'T00:00:00Z').getTime()
     const db = new Date(b + 'T00:00:00Z').getTime()
@@ -71,9 +61,9 @@ cronAdd('borali-dues-cycle', '12 6 * * *', () => {
       const before = rec.getString('status')
       if (before === 'paga' || before === 'isenta') continue
 
-      const dueStr = toDateStr(rec.get('due_date'))
+      const dueStr = rec.getString('due_date').slice(0, 10)
       if (!dueStr) continue
-      const diff = daysBetween(todayStr, dueStr) // >0 futuro; 0 hoje; <0 passado
+      const diff = daysBetween(dueStr, todayStr) // >0 futuro; 0 hoje; <0 passado
 
       let next = before
       if (diff >= 0) {
@@ -124,7 +114,7 @@ cronAdd('borali-dues-cycle', '12 6 * * *', () => {
 // ---------------------------------------------------------------------------
 
 onRecordCreateRequest((e) => {
-  const info = e.requestInfo // PROPRIEDADE, não função
+  const info = typeof e.requestInfo === 'function' ? e.requestInfo() : e.requestInfo
   const body = (info && info.body) || {}
   const storeId = body.store_id || ''
   if (!storeId) {
@@ -165,11 +155,11 @@ onRecordCreateRequest((e) => {
 // ---------------------------------------------------------------------------
 
 onRecordUpdateRequest((e) => {
-  const info = e.requestInfo // PROPRIEDADE, não função
+  const info = typeof e.requestInfo === 'function' ? e.requestInfo() : e.requestInfo
   const auth = (info && info.auth) || null
   const role = auth ? auth.getString('role') : ''
 
-  if (role !== 'admin') {
+  if (role !== 'admin' && !info?.hasSuperuserAuth()) {
     return e.json(403, { code: 403, message: 'Apenas admin altera mensalidades.' })
   }
 
@@ -200,7 +190,7 @@ onRecordUpdateRequest((e) => {
   }
 
   const before = e.record.original().getString('status')
-  const paidAt = e.record.get('paid_at')
+  const paidAt = e.record.getString('paid_at')
 
   // Reativação IMEDIATA: pagamento registrado → status 'paga' no ato,
   // sem esperar o cron do dia seguinte.
@@ -226,7 +216,7 @@ onRecordUpdateRequest((e) => {
 // ---------------------------------------------------------------------------
 
 onRecordCreateRequest((e) => {
-  const info = e.requestInfo // PROPRIEDADE, não função
+  const info = typeof e.requestInfo === 'function' ? e.requestInfo() : e.requestInfo
   const auth = (info && info.auth) || null
 
   const toDateStr = (v) => {
