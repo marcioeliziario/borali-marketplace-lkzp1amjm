@@ -118,6 +118,10 @@ export const MerchantDashboard: React.FC = () => {
   const notifications = useMerchantNotifications(user?.store_id, true)
   useEffect(() => () => notifications.teardown(), [notifications.teardown])
 
+  // PWA: sinaliza ao gerenciador de atualização que o lojista está (ou não)
+  // no fluxo guiado de onboarding — recarga de versão espera ele terminar.
+  useMerchantOnboardingPWA(view === 'onboarding')
+
   useEffect(() => {
     if (!user?.store_id) return
     let cancelled = false

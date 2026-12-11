@@ -16,6 +16,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { DemoModeBanner } from '@/components/public/DemoModeBanner'
 
 /**
  * Página pública "Venda no Borali" — apresentação comercial do marketplace.
@@ -25,8 +26,10 @@ import { Badge } from '@/components/ui/badge'
  *  - NENHUM valor de mensalidade, prazo ou condição contratual é exibido:
  *    onde o valor apareceria há um espaço de consulta ("consulte a
  *    administração"), pois o valor é pendente de configuração.
- *  - O botão leva ao formulário de solicitação de cadastro (mock — não
- *    escreve no banco; ver src/lib/storeApplicationsMock.ts).
+ *  - O botão leva ao formulário de solicitação de cadastro (MODO
+ *    DEMONSTRAÇÃO — não escreve no banco nem vai à rede; os dados ficam só na
+ *    memória da sessão; ver src/lib/storeApplicationsMock.ts). Todas as telas
+ *    do fluxo exibem o DemoModeBanner de identificação.
  */
 
 const BENEFITS = [
@@ -72,11 +75,17 @@ export const SellOnBoraliPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-4rem)] bg-[#F5F7FA] py-8" aria-labelledby="sell-title">
       <div className="max-w-5xl mx-auto px-4 space-y-8">
+        <DemoModeBanner />
         {/* HERO */}
         <section className="rounded-2xl bg-gradient-to-br from-[#1754AE] to-[#0E3B7C] text-white p-8 md:p-10 shadow-sm">
-          <Badge className="bg-white/15 text-white border-white/30 text-[10px] font-bold mb-4">
-            PARA ESTABELECIMENTOS
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            <Badge className="bg-white/15 text-white border-white/30 text-[10px] font-bold">
+              PARA ESTABELECIMENTOS
+            </Badge>
+            <Badge className="bg-amber-400/90 text-amber-950 border-amber-200 text-[10px] font-bold uppercase tracking-wide">
+              Demonstração
+            </Badge>
+          </div>
           <h1 id="sell-title" className="text-3xl md:text-4xl font-extrabold leading-tight">
             Venda no Borali
           </h1>

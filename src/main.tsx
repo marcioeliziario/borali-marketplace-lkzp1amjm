@@ -2,6 +2,10 @@
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
 import './main.css'
+import { initPWA } from '@/lib/pwa'
 
 // @skip-protected: Do not remove. Required for React rendering.
 createRoot(document.getElementById('root')!).render(<App />)
+
+// PWA: registro do service worker (só em produção) + captura do prompt de instalação.
+initPWA()

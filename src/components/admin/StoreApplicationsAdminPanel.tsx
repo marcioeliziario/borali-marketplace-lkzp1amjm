@@ -69,7 +69,7 @@ export const StoreApplicationsAdminPanel: React.FC = () => {
       const updated = await updateApplicationStatus(app.id, to, opts)
       toast({
         title: `Solicitação ${APPLICATION_STATUS_META[updated.status].label.toLowerCase()}`,
-        description: `${app.trade_name} — protocolo ${app.protocol}. Alteração apenas no mock local (sem escrita no banco).`,
+        description: `${app.trade_name} — protocolo de demonstração ${app.protocol}. Alteração apenas na memória local (sem escrita no banco).`,
       })
       setRejectTarget(null)
     } catch (err) {
@@ -103,15 +103,15 @@ export const StoreApplicationsAdminPanel: React.FC = () => {
           <h3 className="font-bold text-slate-900 text-lg">Solicitações de Cadastro</h3>
           <p className="text-xs text-slate-500">
             Pipeline de novos estabelecimentos (recebida → em análise → aprovada/rejeitada →
-            aguardando configuração). Rodada atual: dados em{' '}
-            <strong className="text-amber-700">mock local</strong>, sem escrita no banco.
+            aguardando configuração). <strong className="text-amber-700">Modo demonstração</strong>:
+            dados apenas na memória desta sessão, sem escrita no banco.
           </p>
         </div>
         <Badge
           variant="outline"
           className="text-[10px] bg-amber-50 text-amber-700 border-amber-300"
         >
-          {pending.length} pendente(s)
+          DEMO • {pending.length} pendente(s)
         </Badge>
       </div>
 
@@ -145,7 +145,7 @@ export const StoreApplicationsAdminPanel: React.FC = () => {
                         </Badge>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Protocolo <span className="font-mono">{app.protocol}</span> •{' '}
+                        Protocolo (demonstração) <span className="font-mono">{app.protocol}</span> •{' '}
                         {app.doc_type.toUpperCase()} {app.doc_number} • {app.responsible_name} •{' '}
                         {app.phone}
                       </p>

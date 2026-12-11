@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="boraliGrad2" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1754AE"/>
+      <stop offset="1" stop-color="#0E3B7D"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#boraliGrad2)"/>
+  <!-- Pin de localização estilizado (marca branca translúcida) -->
+  <path d="M256 96c-59.1 0-107 47.9-107 107 0 70.3 95 161.3 99.1 165.1a11 11 0 0014.4 0c4.1-3.8 99.1-94.8 99.1-165.1 0-59.1-47.9-107-107-107z" fill="#FFFFFF" fill-opacity="0.15"/>
+  <!-- Acento vermelho de Óbidos -->
+  <circle cx="344" cy="168" r="32" fill="#E63239"/>
+  <circle cx="344" cy="168" r="12" fill="#FFFFFF"/>
+  <!-- Letra B estilizada em branco -->
+  <path d="M170 168h62c27.6 0 50 16.8 50 37.5 0 13.8-10 25.6-25 32.3 20 6.7 31.2 20.2 31.2 36.5 0 24.2-25.2 43.7-56.2 43.7H170V168z" fill="#FFFFFF"/>
+  <path d="M207.5 196h22c12.1 0 21.9 7 21.9 15.6S241.6 227.2 229.5 227.2h-22V196zm0 56.2h25c13.8 0 25 8.4 25 18.8s-11.2 18.8-25 18.8h-25v-37.6z" fill="#1754AE"/>
+</svg>

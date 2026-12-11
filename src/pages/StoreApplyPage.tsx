@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { DemoModeBanner } from '@/components/public/DemoModeBanner'
 import { getCities, getCategories } from '@/services/api'
 import { applyMask, CEP_MASK, formatPhoneBR } from '@/lib/masks'
 import type { City, Category } from '@/types'
@@ -195,6 +196,7 @@ export const StoreApplyPage: React.FC = () => {
   return (
     <div className="min-h-[calc(100dvh-4rem)] bg-[#F5F7FA] py-8">
       <div className="max-w-2xl mx-auto px-4 space-y-4">
+        <DemoModeBanner />
         <div>
           <Link to="/venda-no-borali" className="text-xs text-[#1754AE] hover:underline">
             ← Venda no Borali
@@ -212,11 +214,13 @@ export const StoreApplyPage: React.FC = () => {
         <Alert className="border-amber-200 bg-amber-50">
           <Info className="h-4 w-4 text-amber-600" />
           <AlertTitle className="text-xs font-semibold text-amber-800">
-            Demonstração — envio não gravado
+            Formulário de demonstração — use dados fictícios
           </AlertTitle>
           <AlertDescription className="text-[11px] text-amber-700">
-            A solicitação é registrada apenas nesta sessão (mock). A gravação real precisa da nova
-            coleção de candidaturas — <strong>disponível após homologação/liberação</strong>.
+            NÃO informe dados pessoais reais (CPF/CNPJ, telefone, e-mail, endereço): este formulário
+            é uma demonstração e nada é enviado ou gravado — os valores ficam apenas na memória
+            desta sessão e desaparecem ao recarregar a página. A versão real do formulário será
+            publicada após homologação da coleção de candidaturas.
           </AlertDescription>
         </Alert>
 
@@ -286,6 +290,7 @@ export const StoreApplyPage: React.FC = () => {
                   id="responsible_name"
                   value={form.responsible_name}
                   onChange={(e) => set('responsible_name', e.target.value)}
+                  placeholder="Nome fictício (demonstração)"
                   autoComplete="name"
                   aria-invalid={!!errors.responsible_name}
                 />
@@ -307,7 +312,7 @@ export const StoreApplyPage: React.FC = () => {
                     onChange={(e) => set('phone', formatPhoneBR(e.target.value))}
                     inputMode="tel"
                     autoComplete="tel"
-                    placeholder="(93) 99999-9999"
+                    placeholder="(00) 00000-0000"
                     aria-invalid={!!errors.phone}
                   />
                   {err('phone')}
@@ -320,7 +325,7 @@ export const StoreApplyPage: React.FC = () => {
                     onChange={(e) => set('whatsapp', formatPhoneBR(e.target.value))}
                     inputMode="tel"
                     autoComplete="tel"
-                    placeholder="(93) 99999-9999"
+                    placeholder="(00) 00000-0000"
                   />
                 </div>
               </div>
@@ -331,6 +336,7 @@ export const StoreApplyPage: React.FC = () => {
                   type="email"
                   value={form.email}
                   onChange={(e) => set('email', e.target.value)}
+                  placeholder="exemplo@ficticio.com"
                   autoComplete="email"
                   aria-invalid={!!errors.email}
                 />
@@ -498,11 +504,11 @@ export const StoreApplyPage: React.FC = () => {
           <p className="text-[10px] text-slate-400 flex items-center gap-1 pb-6">
             <Lock className="w-3 h-3" aria-hidden="true" />
             <span>
-              Demonstração: nenhum dado é enviado ao banco. Escrita real disponível após
-              homologação.
+              Demonstração: nenhum dado sai do navegador (sem banco, sem rede, sem armazenamento
+              local). Escrita real disponível após homologação.
             </span>
             <Badge variant="outline" className="text-[9px] ml-1">
-              mock
+              demo
             </Badge>
           </p>
         </form>

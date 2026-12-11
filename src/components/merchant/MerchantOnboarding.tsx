@@ -179,8 +179,8 @@ export const MerchantOnboarding: React.FC<Props> = ({
           <Info className="w-3.5 h-3.5" aria-hidden="true" />
           <span>
             Status da sua candidatura:{' '}
-            <strong className="text-slate-700">{demoApp.protocol}</strong> — aprovada pela
-            administração (modo demonstração).
+            <strong className="text-slate-700">{demoApp.protocol}</strong> (protocolo de
+            demonstração) — aprovada pela administração no modo demonstração, sem registro oficial.
           </span>
         </p>
       )}

@@ -1,10 +1,13 @@
 /**
- * MOCK de candidaturas de estabelecimento (store_applications).
+ * MOCK de candidaturas de estabelecimento (store_applications) — MODO
+ * DEMONSTRAÇÃO.
  *
- * REGRA DA RODADA: NÃO escreve no banco. Todo o estado vive em memória
- * (módulo singleton + listeners). A persistência real exige a nova coleção
- * `store_applications` — pendência de backend/homologação registrada no
- * relatório. Recarregar a página perde as candidaturas desta sessão.
+ * REGRA (firme): NÃO escreve no banco, NÃO vai à rede e NÃO usa
+ * localStorage/sessionStorage — todo o estado vive apenas na memória do
+ * módulo (singleton + listeners) e é descartado ao recarregar a página. Os
+ * protocolos usam prefixo "DEMO-" para deixar claro que não são registros
+ * oficiais. A persistência real exige a nova coleção `store_applications` —
+ * pendência de backend/homologação registrada no relatório.
  *
  * PENDÊNCIAS DE BACKEND FUTURAS (registradas, NÃO executar sem autorização):
  *  1. Criar a coleção `store_applications` com os campos deste tipo
@@ -108,13 +111,14 @@ const genProtocol = () => {
   const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(
     d.getDate(),
   ).padStart(2, '0')}`
-  return `BOR-${stamp}-${String(seq).padStart(4, '0')}`
+  // Prefixo DEMO-: deixa explícito que não é um protocolo de registro oficial.
+  return `DEMO-${stamp}-${String(seq).padStart(4, '0')}`
 }
 
 /** Candidatura da loja demo, para o pipeline do admin e o fluxo guiado do lojista. */
 const DEMO_APPLICATION: StoreApplication = {
   id: 'mock_demo_app_1',
-  protocol: 'BOR-DEMO-0001',
+  protocol: 'DEMO-0001',
   status: 'aprovada',
   created_at: new Date(Date.now() - 1000 * 60 * 60 * 24 * 2).toISOString(),
   rejection_reason: null,
@@ -157,7 +161,7 @@ export function findApplicationById(id: string): StoreApplication | undefined {
   return applications.find((a) => a.id === id)
 }
 
-/** MOCK de criação — apenas em memória. */
+/** MOCK de criação — apenas em memória (nada vai para localStorage ou rede). */
 export async function submitStoreApplication(
   draft: StoreApplicationDraft,
 ): Promise<StoreApplication> {
