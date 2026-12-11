@@ -4,6 +4,7 @@ import { Toaster } from '@/components/ui/toaster'
 import { Toaster as Sonner } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import Layout from './components/Layout'
+import { AdminShell } from './components/admin/AdminShell'
 import MarketplaceHome from './pages/MarketplaceHome'
 import StoreFront from './pages/StoreFront'
 import Login from './pages/Login'
@@ -70,12 +71,22 @@ const App = () => (
                 {/* Painéis Protegidos */}
                 <Route path="/painel-lojista" element={<MerchantDashboard />} />
                 <Route path="/painel-lojista/pedidos" element={<MerchantOrdersPage />} />
-                <Route path="/admin" element={<AdminDashboard />} />
 
                 {/* Venda no Borali — cadastro de novos estabelecimentos (mock) */}
                 <Route path="/venda-no-borali" element={<SellOnBoraliPage />} />
                 <Route path="/venda-no-borali/solicitar" element={<StoreApplyPage />} />
               </Route>
+
+              {/* Central administrativa — FORA do Layout do marketplace */}
+              <Route
+                path="/admin"
+                element={
+                  <AdminShell>
+                    <AdminDashboard />
+                  </AdminShell>
+                }
+              />
+
               <Route path="*" element={<NotFound />} />
             </Routes>
           </TooltipProvider>
