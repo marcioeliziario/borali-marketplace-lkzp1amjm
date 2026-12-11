@@ -13,6 +13,9 @@ import {
   PauseCircle,
   Building2,
   Tag,
+  History,
+  Bell,
+  CalendarClock,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
