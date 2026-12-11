@@ -31,6 +31,7 @@ import { StockAdjustModal } from '@/components/merchant/StockAdjustModal'
 import { CSVImportModal } from '@/components/merchant/CSVImportModal'
 import { DuesMerchantPanel } from '@/components/merchant/DuesMerchantPanel'
 import { StoreSettingsCenter } from '@/components/merchant/StoreSettingsCenter'
+import { MerchantOnboarding } from '@/components/merchant/MerchantOnboarding'
 import MerchantNotificationBar from '@/components/merchant/MerchantNotificationBar'
 import { useMerchantNotifications } from '@/hooks/useMerchantNotifications'
 import pb from '@/lib/pocketbase/client'
@@ -73,6 +74,7 @@ import {
   Trash2,
   TriangleAlert,
   Upload,
+  Route as RouteIcon,
 } from 'lucide-react'
 
 const MAX_MB = 5
@@ -108,7 +110,7 @@ export const MerchantDashboard: React.FC = () => {
   const [stockOpen, setStockOpen] = useState(false)
   const [csvImportOpen, setCsvImportOpen] = useState(false)
   const [deleting, setDeleting] = useState<Product | null>(null)
-  const [view, setView] = useState<'catalogo' | 'configuracoes'>('catalogo')
+  const [view, setView] = useState<'catalogo' | 'configuracoes' | 'onboarding'>('catalogo')
 
   // Central de Notificações: consome o store SINGLETON (a MESMA instância da
   // fila de pedidos — nunca uma segunda conexão realtime). O teardown
@@ -450,7 +452,7 @@ export const MerchantDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Navegação de seções do painel (Catálogo | Configurações) */}
+      {/* Navegação de seções do painel (Catálogo | Configurações | Integração) */}
       <div className="flex gap-1.5 mb-4" role="group" aria-label="Seções do painel">
         <Button
           variant={view === 'catalogo' ? 'default' : 'outline'}
@@ -476,9 +478,35 @@ export const MerchantDashboard: React.FC = () => {
         >
           <StoreIcon className="w-3.5 h-3.5 mr-1" /> Configurações
         </Button>
+        <Button
+          variant={view === 'onboarding' ? 'default' : 'outline'}
+          size="sm"
+          aria-pressed={view === 'onboarding'}
+          onClick={() => setView('onboarding')}
+          className={
+            view === 'onboarding' ? 'bg-[#1754AE] hover:bg-[#12428C] text-white text-xs' : 'text-xs'
+          }
+        >
+          <RouteIcon className="w-3.5 h-3.5 mr-1" /> Integração / Onboarding
+        </Button>
       </div>
 
       {view === 'configuracoes' && <StoreSettingsCenter store={store} />}
+      {view === 'onboarding' && store && (
+        <MerchantOnboarding
+          store={store}
+          products={products}
+          categories={categories}
+          onOpenCategoryManager={() => {
+            setView('catalogo')
+            setCatManagerOpen(true)
+          }}
+          onOpenProductForm={() => {
+            setView('catalogo')
+            openNew()
+          }}
+        />
+      )}
 
       <div className={view === 'catalogo' ? '' : 'hidden'}>
         {/* Mensalidade (leitura — loja não altera valores/status) */}

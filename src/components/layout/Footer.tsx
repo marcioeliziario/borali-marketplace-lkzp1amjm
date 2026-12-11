@@ -47,6 +47,15 @@ export const Footer: React.FC = () => {
                 <span className="text-[9px] bg-red-600 text-white px-1 rounded">v0.2</span>
               </Link>
             </li>
+            <li>
+              <Link
+                to="/venda-no-borali"
+                className="hover:text-white transition flex items-center gap-1 font-medium text-blue-300"
+              >
+                <span>Venda no Borali</span>
+                <span className="text-[9px] bg-[#1754AE] text-white px-1 rounded">Novo</span>
+              </Link>
+            </li>
           </ul>
         </div>
 

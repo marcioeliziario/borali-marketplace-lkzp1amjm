@@ -15,8 +15,10 @@ import {
   Clock,
   Sparkles,
   Wallet,
+  ClipboardList,
 } from 'lucide-react'
 import { DuesAdminPanel } from '@/components/admin/DuesAdminPanel'
+import { StoreApplicationsAdminPanel } from '@/components/admin/StoreApplicationsAdminPanel'
 import { useAuth } from '@/contexts/AuthContext'
 import {
   getAllCitiesAdmin,
@@ -229,6 +231,10 @@ export const AdminDashboard: React.FC = () => {
             <TabsTrigger value="dues" className="text-xs font-semibold px-4 py-2">
               <Wallet className="w-4 h-4 mr-1.5" />
               Mensalidades
+            </TabsTrigger>
+            <TabsTrigger value="applications" className="text-xs font-semibold px-4 py-2">
+              <ClipboardList className="w-4 h-4 mr-1.5" />
+              Solicitações de cadastro
             </TabsTrigger>
           </TabsList>
 
@@ -492,6 +498,11 @@ export const AdminDashboard: React.FC = () => {
               </p>
             </div>
             <DuesAdminPanel stores={stores} />
+          </TabsContent>
+
+          {/* TAB 6: SOLICITAÇÕES DE CADASTRO (mock local — sem escrita no banco) */}
+          <TabsContent value="applications" className="space-y-4">
+            <StoreApplicationsAdminPanel />
           </TabsContent>
         </Tabs>
       </div>

@@ -13,6 +13,7 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import { useCity } from '@/contexts/CityContext'
+import { Rocket } from 'lucide-react'
 import { Category, Store, Product } from '@/types'
 import { getCategories, getStoresByCity, getProductsByStore } from '@/services/api'
 import { isPromoActive, getPromoInfo } from '@/lib/catalog'
@@ -173,6 +174,30 @@ export const MarketplaceHome: React.FC = () => {
               )
             })}
           </div>
+        </div>
+
+        {/* CAMINHO PARA NOVOS ESTABELECIMENTOS (Venda no Borali) */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center gap-4 shadow-sm">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#1754AE] flex items-center justify-center flex-shrink-0">
+            <Rocket className="w-5 h-5" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h3 className="text-sm font-bold text-slate-900">Tem um negócio em Óbidos?</h3>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Venda no Borali: sua loja virtual com entrega local. Faça sua solicitação de cadastro
+              e entre para o marketplace.
+            </p>
+          </div>
+          <Link
+            to="/venda-no-borali"
+            className="flex-shrink-0"
+            aria-label="Conhecer Venda no Borali"
+          >
+            <Button size="sm" className="bg-[#1754AE] hover:bg-[#12428C] text-white text-xs">
+              Venda no Borali
+              <ChevronRight className="w-3.5 h-3.5 ml-1" />
+            </Button>
+          </Link>
         </div>
 
         {/* BANNERS PROMOCIONAIS DO PILOTO */}

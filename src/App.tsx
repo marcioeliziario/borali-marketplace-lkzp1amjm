@@ -24,6 +24,8 @@ import { CityProvider } from './contexts/CityContext'
 import { CartProvider } from './contexts/CartContext'
 import { CONSOLIDACAO_V0_0_45 } from './version-consolidacao'
 import CheckoutPage from './pages/CheckoutPage'
+import { SellOnBoraliPage } from './pages/SellOnBoraliPage'
+import { StoreApplyPage } from './pages/StoreApplyPage'
 
 // Marcador da rodada de recuperação/consolidação v0.0.45 (sem efeito em runtime).
 void CONSOLIDACAO_V0_0_45
@@ -76,6 +78,10 @@ const App = () => (
 
                 {/* Documentação de Roadmap do Projeto (v0.1 a v1.0) */}
                 <Route path="/roadmap" element={<RoadmapPage />} />
+
+                {/* Venda no Borali — cadastro de novos estabelecimentos (mock) */}
+                <Route path="/venda-no-borali" element={<SellOnBoraliPage />} />
+                <Route path="/venda-no-borali/solicitar" element={<StoreApplyPage />} />
               </Route>
               <Route path="*" element={<NotFound />} />
             </Routes>

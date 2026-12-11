@@ -22,7 +22,7 @@ import type { Product, Store, StoreCategory } from '@/types'
 import { getStoreSettings } from '@/services/orders'
 import { getMyStoreDues, type MerchantDues } from '@/services/dues'
 import { formatBRL } from '@/lib/catalog'
-import { findApplicationByStoreName } from '@/lib/storeApplicationsMock'
+import { findApplicationById, DEMO_APPLICATION_ID } from '@/lib/storeApplicationsMock'
 
 /**
  * Fluxo guiado de integração inicial do lojista (8 passos).
@@ -146,7 +146,9 @@ export const MerchantOnboarding: React.FC<Props> = ({
     }
   }, [store.id])
 
-  const demoApp = findApplicationByStoreName(store.name)
+  // Candidatura vinculada à loja demo do mock (busca por id — o mock não expõe
+  // busca por nome; o id do app demo é o ponto de ligação desta rodada).
+  const demoApp = findApplicationById(DEMO_APPLICATION_ID)
   const activeProducts = products.filter((p) => p.status === 'active')
   const hours =
     typeof store.opening_hours === 'string'

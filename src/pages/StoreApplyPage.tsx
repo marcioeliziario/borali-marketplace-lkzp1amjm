@@ -304,7 +304,7 @@ export const StoreApplyPage: React.FC = () => {
                   <Input
                     id="phone"
                     value={form.phone}
-                    onChange={(e) => set('phone', applyMask(e.target.value, formatPhoneBR))}
+                    onChange={(e) => set('phone', formatPhoneBR(e.target.value))}
                     inputMode="tel"
                     autoComplete="tel"
                     placeholder="(93) 99999-9999"
@@ -317,7 +317,7 @@ export const StoreApplyPage: React.FC = () => {
                   <Input
                     id="whatsapp"
                     value={form.whatsapp}
-                    onChange={(e) => set('whatsapp', applyMask(e.target.value, formatPhoneBR))}
+                    onChange={(e) => set('whatsapp', formatPhoneBR(e.target.value))}
                     inputMode="tel"
                     autoComplete="tel"
                     placeholder="(93) 99999-9999"

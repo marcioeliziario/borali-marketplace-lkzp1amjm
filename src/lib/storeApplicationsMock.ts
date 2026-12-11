@@ -5,7 +5,21 @@
  * (módulo singleton + listeners). A persistência real exige a nova coleção
  * `store_applications` — pendência de backend/homologação registrada no
  * relatório. Recarregar a página perde as candidaturas desta sessão.
+ *
+ * PENDÊNCIAS DE BACKEND FUTURAS (registradas, NÃO executar sem autorização):
+ *  1. Criar a coleção `store_applications` com os campos deste tipo
+ *     (protocol, status, rejection_reason, admin_note, linked_store_name e os
+ *     dados do formulário) + pipeline de status.
+ *  2. Liberar permissão de ESCRITA do lojista sobre seus próprios dados de
+ *     `stores` (perfil, horários) e dos campos de operação de `store_settings`.
+ *  3. Endpoint/hook "solicitar ativação" da loja (hoje: requestStoreActivation
+ *     lança ActivationLockedError).
+ *  4. Publicar o documento oficial de termos de utilização e vinculá-lo ao
+ *     aceite do formulário (/venda-no-borali/solicitar).
  */
+
+/** Id fixo da candidatura demo (liga o fluxo guiado do lojista ao mock). */
+export const DEMO_APPLICATION_ID = 'mock_demo_app_1'
 
 export type StoreApplicationStatus =
   | 'recebida'
