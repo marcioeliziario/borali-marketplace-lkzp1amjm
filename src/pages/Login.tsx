@@ -34,7 +34,7 @@ export const Login: React.FC = () => {
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
 
-  // Campos de Cadastro de Cliente (v0.1 estruturado)
+  // Campos de Cadastro de Cliente
   const [regName, setRegName] = useState('')
   const [regEmail, setRegEmail] = useState('')
   const [regPassword, setRegPassword] = useState('')
@@ -128,17 +128,6 @@ export const Login: React.FC = () => {
     }
   }
 
-  // Atalho de demonstração rápida para os avaliadores
-  const fillCredentials = (type: 'admin' | 'merchant') => {
-    if (type === 'admin') {
-      setEmail('marcio.eliziario@hotmail.com')
-      setPassword('Skip@Pass')
-    } else {
-      setEmail('comerciante.barbosa@borali.local')
-      setPassword('Skip@Pass')
-    }
-  }
-
   return (
     <div className="min-h-screen bg-[#F5F7FA] flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center space-y-3 px-4">
@@ -219,33 +208,6 @@ export const Login: React.FC = () => {
                   {isLoading ? 'Autenticando...' : 'Acessar Plataforma'}
                 </Button>
               </form>
-
-              {/* ATALHO DEMO PARA TESTADORES */}
-              <div className="pt-4 border-t border-slate-100 space-y-2">
-                <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider text-center">
-                  Contas de Demonstração (v0.1):
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => fillCredentials('admin')}
-                    className="text-[11px] text-slate-700 h-8"
-                  >
-                    Entrar como Admin
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => fillCredentials('merchant')}
-                    className="text-[11px] text-slate-700 h-8"
-                  >
-                    Entrar como Lojista
-                  </Button>
-                </div>
-              </div>
             </TabsContent>
 
             {/* ABA DE CADASTRO DE CLIENTE */}

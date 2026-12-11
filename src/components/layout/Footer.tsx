@@ -32,16 +32,6 @@ export const Footer: React.FC = () => {
               </Link>
             </li>
             <li>
-              <Link to="/obidos/distribuidora-barbosa" className="hover:text-white transition">
-                Distribuidora Barbosa
-              </Link>
-            </li>
-            <li>
-              <Link to="/obidos/mercadinho" className="hover:text-white transition">
-                Mercadinho
-              </Link>
-            </li>
-            <li>
               <Link
                 to="/venda-no-borali"
                 className="hover:text-white transition flex items-center gap-1 font-medium text-blue-300"

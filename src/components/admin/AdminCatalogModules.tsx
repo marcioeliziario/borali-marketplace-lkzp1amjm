@@ -87,7 +87,7 @@ export const AdminStoresModule: React.FC<StoresModuleProps> = ({
 
   const actionButtons = (s: Store, compact: boolean) => (
     <>
-      {s.status !== 'active' && (
+      {s.status !== 'approved' && (
         <Button
           size="sm"
           variant="outline"

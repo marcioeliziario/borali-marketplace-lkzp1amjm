@@ -15,17 +15,12 @@ import {
   Settings,
   Activity,
   Menu,
-  X,
   Search,
   Download,
-  ChevronLeft,
-  ChevronRight,
   CheckCircle2,
   PauseCircle,
   Building2,
   Tag,
-  Landmark,
-  FileText,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -40,9 +35,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { EmptyState } from '@/components/common/EmptyState'
+import { PAGE_SIZE, StatusBadge, Pagination, demoBadge } from '@/components/admin/AdminShared'
 import { AdminMetricCard } from '@/components/admin/AdminMetricCard'
 import { DuesAdminPanel } from '@/components/admin/DuesAdminPanel'
-import { StoreApplicationsAdminPanel } from '@/components/admin/StoreApplicationsAdminPanel'
+
 import { AdminOrdersPanel } from '@/components/admin/AdminOrdersPanel'
 import { AdminHealthPanel } from '@/components/admin/AdminHealthPanel'
 import { AdminCustomersPlaceholder } from '@/components/admin/AdminCustomersPlaceholder'
@@ -97,7 +93,7 @@ interface AdminModule {
 
 const MODULES: AdminModule[] = [
   { id: 'overview', label: 'Visão geral', icon: LayoutDashboard, group: 'Gestão' },
-  { id: 'stores', label: 'Estabelecimentos', icon: Store, group: 'Gestão' },
+  { id: 'stores', label: 'Estabelecimentos', icon: StoreIcon, group: 'Gestão' },
   { id: 'customers', label: 'Clientes', icon: Users, group: 'Gestão' },
   { id: 'orders', label: 'Pedidos', icon: ShoppingBag, group: 'Gestão' },
   { id: 'finance', label: 'Financeiro e mensalidades', icon: Wallet, group: 'Gestão' },
@@ -111,16 +107,6 @@ const MODULES: AdminModule[] = [
   { id: 'settings', label: 'Configurações', icon: Settings, group: 'Plataforma' },
   { id: 'health', label: 'Saúde operacional', icon: Activity, group: 'Plataforma' },
 ]
-
-const PAGE_SIZE = 10
-
-/** Rotula o registro com marcador real de demonstração (is_demo), sem "PILOTO DEMO". */
-const demoBadge = (store: Store) =>
-  store.is_demo ? (
-    <Badge variant="outline" className="text-[10px] border-slate-300 text-slate-500">
-      Demonstrativo
-    </Badge>
-  ) : null
 
 export const AdminDashboard: React.FC = () => {
   const { toast } = useToast()
@@ -318,14 +304,14 @@ export const AdminDashboard: React.FC = () => {
     )
   }
 
-  const activeStores = stores.filter((s) => s.status === 'active').length
+  const activeStores = stores.filter((s) => s.status === 'approved').length
   const suspendedStores = stores.filter((s) => s.status === 'suspended').length
   const demoStores = stores.filter((s) => s.is_demo).length
 
   const renderModule = () => {
     switch (activeModule) {
       case 'overview':
-        return <OverviewModule {...overviewProps()} />
+        return <OverviewModule />
       case 'stores':
         return <StoresModule />
       case 'customers':
@@ -333,7 +319,7 @@ export const AdminDashboard: React.FC = () => {
       case 'orders':
         return <AdminOrdersPanel />
       case 'finance':
-        return <DuesAdminPanel />
+        return <DuesAdminPanel stores={stores} />
       case 'central-catalog':
         return <AdminCentralCatalogPlaceholder />
       case 'categories':
@@ -355,7 +341,7 @@ export const AdminDashboard: React.FC = () => {
           <AdminHealthPanel
             backendOnline={backendOnline}
             backendLatencyMs={backendLatencyMs}
-            onRecheck={pingBackend}
+            onRecheck={getBackendPing}
             lastDuesCronLog={lastDuesCronLog}
           />
         )
@@ -421,16 +407,106 @@ export const AdminDashboard: React.FC = () => {
 
   /* ---------- módulos inline (dados reais já carregados no pai) ---------- */
 
-  function overviewProps() {
-    return {
-      cities,
-      stores,
-      categories,
-      orders,
-      duesSummary,
-      auditCount: auditRows.length,
-      onGoTo: (m: AdminModuleId) => setActiveModule(m),
-    }
+  function OverviewModule() {
+    const activeCities = cities.filter((c) => c.is_active).length
+    return (
+      <div className="space-y-6">
+        <div>
+          <h3 className="font-bold text-slate-900 text-lg">Visão geral</h3>
+          <p className="text-xs text-slate-500">
+            Indicadores calculados em tempo real a partir das coleções da plataforma (cities,
+            stores, categories, orders, merchant_dues e audit_log) — nenhum valor fixo no código.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <AdminMetricCard
+            label="Cidades"
+            value={cities.length}
+            hint={`${activeCities} ativa(s)`}
+            icon={Building2}
+          />
+          <AdminMetricCard
+            label="Estabelecimentos"
+            value={stores.length}
+            hint={`${activeStores} em operação • ${suspendedStores} suspenso(s)`}
+            icon={StoreIcon}
+          />
+          <AdminMetricCard label="Pedidos" value={orders.length} icon={ShoppingBag} />
+          <AdminMetricCard label="Categorias" value={categories.length} icon={Tags} />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <AdminMetricCard
+            label="Mensalidades pagas"
+            value={duesSummary ? formatBRL(duesSummary.paid) : '—'}
+            hint={
+              duesSummary ? `de ${formatBRL(duesSummary.total)} cobradas` : 'sem dados carregados'
+            }
+            icon={Wallet}
+            iconClass="bg-emerald-50 text-emerald-600"
+          />
+          <AdminMetricCard
+            label="Mensalidades pendentes"
+            value={duesSummary ? duesSummary.pending : '—'}
+            hint={
+              duesSummary && duesSummary.overdue > 0
+                ? `${duesSummary.overdue} vencida(s)`
+                : undefined
+            }
+            icon={Wallet}
+            iconClass="bg-amber-50 text-amber-600"
+          />
+          <AdminMetricCard
+            label="Estabelecimentos demonstrativos"
+            value={demoStores}
+            hint="marcador is_demo na base"
+            icon={StoreIcon}
+          />
+          <AdminMetricCard
+            label="Trilha de auditoria"
+            value={auditRows.length}
+            hint="registros em audit_log"
+            icon={ScrollText}
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs"
+            onClick={() => setActiveModule('stores')}
+          >
+            Gerenciar estabelecimentos
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs"
+            onClick={() => setActiveModule('orders')}
+          >
+            Ver pedidos
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs"
+            onClick={() => setActiveModule('finance')}
+          >
+            Financeiro e mensalidades
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs"
+            onClick={() => setActiveModule('audit')}
+          >
+            Trilha de auditoria
+          </Button>
+        </div>
+      </div>
+    )
   }
 
   function StoresModule() {
@@ -477,6 +553,7 @@ export const AdminDashboard: React.FC = () => {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas</SelectItem>
+                <SelectItem value="approved">Aprovados</SelectItem>
                 <SelectItem value="active">Ativos</SelectItem>
                 <SelectItem value="pending">Aguardando aprovação</SelectItem>
                 <SelectItem value="suspended">Suspensos</SelectItem>
@@ -490,7 +567,7 @@ export const AdminDashboard: React.FC = () => {
 
         {filteredStores.length === 0 ? (
           <EmptyState
-            icon={<Store className="w-6 h-6" />}
+            icon={<StoreIcon className="w-6 h-6" />}
             title="Nenhum estabelecimento encontrado"
             description="Ajuste a busca ou o filtro de situação para ver outros resultados."
           />
@@ -519,7 +596,7 @@ export const AdminDashboard: React.FC = () => {
                         <StatusBadge status={s.status} />
                       </td>
                       <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
-                        {s.status !== 'active' && (
+                        {s.status !== 'approved' && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -560,7 +637,7 @@ export const AdminDashboard: React.FC = () => {
                       {s.expand?.city_id?.name || s.city_id}
                     </p>
                     <div className="flex gap-2 pt-1">
-                      {s.status !== 'active' && (
+                      {s.status !== 'approved' && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -838,60 +915,6 @@ export const AdminDashboard: React.FC = () => {
 
 /* ---------------- componentes de apoio (fora do componente principal) ---------------- */
 
-function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, { label: string; cls: string }> = {
-    active: { label: 'Ativo', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-    pending: { label: 'Aguardando aprovação', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-    suspended: { label: 'Suspenso', cls: 'bg-red-50 text-red-700 border-red-200' },
-    rejected: { label: 'Recusado', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
-  }
-  const tone = map[status] ?? { label: status, cls: 'bg-slate-50 text-slate-600 border-slate-200' }
-  return <Badge className={`${tone.cls} border text-[10px] font-bold`}>{tone.label}</Badge>
-}
-
-function Pagination({
-  page,
-  pages,
-  total,
-  onChange,
-}: {
-  page: number
-  pages: number
-  total: number
-  onChange: (p: number) => void
-}) {
-  if (pages <= 1) {
-    return <p className="text-[11px] text-slate-400">{total} registro(s)</p>
-  }
-  return (
-    <div className="flex items-center justify-between pt-1">
-      <p className="text-[11px] text-slate-400">
-        Página {page} de {pages} — {total} registro(s)
-      </p>
-      <div className="flex gap-1">
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={page <= 1}
-          onClick={() => onChange(page - 1)}
-          aria-label="Página anterior"
-        >
-          <ChevronLeft className="w-3.5 h-3.5" />
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={page >= pages}
-          onClick={() => onChange(page + 1)}
-          aria-label="Próxima página"
-        >
-          <ChevronRight className="w-3.5 h-3.5" />
-        </Button>
-      </div>
-    </div>
-  )
-}
-
 function SidebarContent({
   activeModule,
   onSelect,
@@ -947,7 +970,8 @@ function SidebarContent({
           </div>
         ))}
       </nav>
-      gt{' '}
     </div>
   )
 }
+
+export default AdminDashboard
