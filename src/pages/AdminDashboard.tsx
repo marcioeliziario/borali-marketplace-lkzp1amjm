@@ -13,7 +13,6 @@ import {
   AlertTriangle,
   MapPin,
   Clock,
-  Sparkles,
   Wallet,
   ClipboardList,
 } from 'lucide-react'
@@ -117,9 +116,6 @@ export const AdminDashboard: React.FC = () => {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-2xl font-bold text-slate-900">Administração Geral Borali</h1>
-                <Badge className="bg-blue-100 text-[#1754AE] border-blue-200 text-xs font-bold">
-                  v0.1 FUNDAÇÃO
-                </Badge>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 Controle central da plataforma multicidade e multiempresa • Primeira cidade:
@@ -136,14 +132,6 @@ export const AdminDashboard: React.FC = () => {
               className="text-xs"
             >
               Ver Marketplace
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => navigate('/roadmap')}
-              className="bg-[#1754AE] text-white text-xs"
-            >
-              <Sparkles className="w-3.5 h-3.5 mr-1 text-yellow-300" />
-              Documentação Roadmap
             </Button>
           </div>
         </div>
@@ -185,7 +173,7 @@ export const AdminDashboard: React.FC = () => {
               <div>
                 <p className="text-xs text-slate-500 font-medium">Categorias Ativas</p>
                 <h3 className="text-2xl font-bold text-slate-900 mt-1">{categories.length}</h3>
-                <p className="text-[10px] text-slate-400 mt-0.5">19 categorias da especificação</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">Categorias ativas na plataforma</p>
               </div>
               <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
                 <Layers className="w-5 h-5" />
@@ -403,7 +391,7 @@ export const AdminDashboard: React.FC = () => {
                   Categorias Comerciais Cadastradas ({categories.length})
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Todas as 19 categorias iniciais da especificação ativas e configuráveis por cidade
+                  Categorias comerciais ativas e configuráveis por cidade
                 </p>
               </div>
             </div>

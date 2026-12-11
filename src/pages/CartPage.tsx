@@ -176,11 +176,6 @@ export const CartPage: React.FC = () => {
               Finalizar pedido
             </Button>
           </Link>
-          <Link to="/roadmap" className="block w-full text-center">
-            <Button variant="ghost" size="sm" className="w-full text-xs text-slate-500">
-              Consultar Roadmap
-            </Button>
-          </Link>
         </div>
       </div>
     </div>

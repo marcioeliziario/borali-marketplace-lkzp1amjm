@@ -1,7 +1,7 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { BoraliLogo } from '@/components/brand/BoraliLogo'
-import { ShieldCheck, MapPin, Sparkles, Heart } from 'lucide-react'
+import { ShieldCheck, MapPin, Heart } from 'lucide-react'
 
 export const Footer: React.FC = () => {
   return (
@@ -33,18 +33,12 @@ export const Footer: React.FC = () => {
             </li>
             <li>
               <Link to="/obidos/distribuidora-barbosa" className="hover:text-white transition">
-                Distribuidora Barbosa (Piloto)
+                Distribuidora Barbosa
               </Link>
             </li>
             <li>
               <Link to="/obidos/mercadinho" className="hover:text-white transition">
-                Mercadinho (Piloto)
-              </Link>
-            </li>
-            <li>
-              <Link to="/roadmap" className="hover:text-white transition flex items-center gap-1">
-                <span>Roadmap do Projeto</span>
-                <span className="text-[9px] bg-red-600 text-white px-1 rounded">v0.2</span>
+                Mercadinho
               </Link>
             </li>
             <li>
@@ -81,7 +75,9 @@ export const Footer: React.FC = () => {
               </Link>
             </li>
             <li>
-              <span className="text-slate-500 cursor-not-allowed">Portal do Entregador (v0.4)</span>
+              <span className="text-slate-500 cursor-not-allowed">
+                Portal do Entregador — em breve
+              </span>
             </li>
           </ul>
         </div>
@@ -96,10 +92,6 @@ export const Footer: React.FC = () => {
             Seus dados são protegidos em conformidade com a LGPD. Isolamento comercial estrito entre
             estabelecimentos.
           </p>
-          <div className="p-2.5 bg-slate-800/80 rounded-md border border-slate-700 text-[11px] text-slate-300">
-            <strong className="text-white block mb-0.5">Versão Atual: v0.2</strong>
-            Catálogo completo, painel do lojista em seções, promoções com período e ações em lote.
-          </div>
         </div>
       </div>
 
