@@ -1,5 +1,4 @@
 import React from 'react'
-import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import type { Store, StoreOpeningHours } from '@/types'
 import { SettingsField } from './SettingsIdentityCard'
@@ -44,12 +43,7 @@ export const SettingsHoursCard: React.FC<{ store: Store | null }> = ({ store }) 
   return (
     <Card className="border-slate-200">
       <CardContent className="p-4 space-y-3" aria-label="Funcionamento">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold text-slate-900">2. Funcionamento</h3>
-          <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500">
-            Fonte: stores
-          </Badge>
-        </div>
+        <h3 className="text-xs font-semibold text-slate-900">2. Funcionamento</h3>
         <SettingsLockedNote />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

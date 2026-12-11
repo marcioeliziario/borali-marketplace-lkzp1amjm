@@ -1,6 +1,4 @@
 import React from 'react'
-import { CheckCircle2, XCircle } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import type { Store, StoreOpeningHours } from '@/types'
 import { SettingsLockedNote } from './StoreSettingsCenter'
@@ -33,12 +31,7 @@ export const SettingsIdentityCard: React.FC<{ store: Store | null }> = ({ store 
   return (
     <Card className="border-slate-200">
       <CardContent className="p-4 space-y-3" aria-label="Dados do estabelecimento">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold text-slate-900">1. Dados do estabelecimento</h3>
-          <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500">
-            Fonte: stores
-          </Badge>
-        </div>
+        <h3 className="text-xs font-semibold text-slate-900">1. Dados do estabelecimento</h3>
         <SettingsLockedNote />
 
         <div className="flex items-center gap-3">

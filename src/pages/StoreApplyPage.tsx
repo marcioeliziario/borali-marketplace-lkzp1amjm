@@ -7,7 +7,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Select,
@@ -214,13 +213,10 @@ export const StoreApplyPage: React.FC = () => {
         <Alert className="border-amber-200 bg-amber-50">
           <Info className="h-4 w-4 text-amber-600" />
           <AlertTitle className="text-xs font-semibold text-amber-800">
-            Formulário de demonstração — use dados fictícios
+            Formulário de demonstração
           </AlertTitle>
           <AlertDescription className="text-[11px] text-amber-700">
-            NÃO informe dados pessoais reais (CPF/CNPJ, telefone, e-mail, endereço): este formulário
-            é uma demonstração e nada é enviado ou gravado — os valores ficam apenas na memória
-            desta sessão e desaparecem ao recarregar a página. A versão real do formulário será
-            publicada após homologação da coleção de candidaturas.
+            Não informe dados pessoais reais: esta é uma demonstração e nada é enviado ou gravado.
           </AlertDescription>
         </Alert>
 
@@ -446,8 +442,8 @@ export const StoreApplyPage: React.FC = () => {
               </div>
               {err('delivery_enabled')}
               <p className="text-[10px] text-slate-400">
-                As regras finais de entrega/retirada (taxas e mínimos) são configuradas na
-                integração inicial, na coleção store_settings.
+                As regras finais de entrega/retirada (taxas e mínimos) são combinadas na integração
+                inicial da loja.
               </p>
             </CardContent>
           </Card>
@@ -478,8 +474,7 @@ export const StoreApplyPage: React.FC = () => {
                       Aceito os termos de utilização do Borali Marketplace *
                     </Label>
                     <p className="text-[10px] text-amber-700 mt-1">
-                      O documento de termos ainda será publicado pela administração — aceite aqui
-                      como compromisso; vínculo oficial pendente de configuração.
+                      O documento oficial de termos será publicado pela administração Borali.
                     </p>
                   </div>
                 </div>
@@ -503,13 +498,7 @@ export const StoreApplyPage: React.FC = () => {
           </div>
           <p className="text-[10px] text-slate-400 flex items-center gap-1 pb-6">
             <Lock className="w-3 h-3" aria-hidden="true" />
-            <span>
-              Demonstração: nenhum dado sai do navegador (sem banco, sem rede, sem armazenamento
-              local). Escrita real disponível após homologação.
-            </span>
-            <Badge variant="outline" className="text-[9px] ml-1">
-              demo
-            </Badge>
+            <span>Demonstração: nenhum dado sai do navegador.</span>
           </p>
         </form>
       </div>

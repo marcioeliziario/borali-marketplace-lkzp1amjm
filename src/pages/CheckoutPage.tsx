@@ -720,13 +720,12 @@ const CheckoutPage: React.FC = () => {
                 </div>
               )}
 
-              {/* BLOQUEIO DE HOMOLOGAÇÃO */}
+              {/* Confirmação de pedidos permanece bloqueada (regra comercial desta fase) */}
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs flex items-start gap-2">
                 <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
                 <span>
-                  <strong>Homologação em andamento:</strong> a confirmação de pedidos está
-                  temporariamente bloqueada até a conclusão da homologação externa do backend. Seu
-                  carrinho permanece salvo.
+                  A confirmação de pedidos está temporariamente indisponível. Seu carrinho permanece
+                  salvo.
                 </span>
               </div>
 
