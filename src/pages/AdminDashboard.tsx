@@ -398,7 +398,7 @@ export const AdminDashboard: React.FC = () => {
               orders={orders}
               stores={stores}
               cities={cities}
-              categories={categories as unknown as StoreCategory[]}
+              categories={categories}
               dues={dues}
             />
           </div>

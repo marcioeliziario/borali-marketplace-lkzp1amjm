@@ -15,7 +15,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import type { Order, Product } from '@/types'
+import type { Order, Product, Store } from '@/types'
 import type { StoreWithDues } from '@/types/merchantOverview'
 import { formatBRL } from '@/lib/catalog'
 import { DUES_STATUS_META } from '@/services/dues'
