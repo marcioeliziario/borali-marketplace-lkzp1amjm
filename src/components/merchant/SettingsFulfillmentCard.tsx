@@ -1,6 +1,5 @@
 import React from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import type { Store, StoreSettings } from '@/types'
 import { SettingsField } from './SettingsIdentityCard'
@@ -9,13 +8,13 @@ import { SettingsLockedNote } from './StoreSettingsCenter'
 const fmtBRL = (v?: number | null) =>
   typeof v === 'number' ? `R$ ${v.toFixed(2).replace('.', ',')}` : '—'
 
-/** Aviso de divergência entre a fonte oficial (store_settings) e o espelho em stores. */
-export const DivergenceNote: React.FC = () => (
+/** Aviso de divergência entre o cadastro comercial e o cadastro da loja. */
+const DivergenceNote: React.FC = () => (
   <p className="text-[10px] text-orange-700 bg-orange-50 border border-orange-200 rounded-lg p-2 flex items-start gap-1.5">
     <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" aria-hidden="true" />
     <span>
-      <strong>Atenção:</strong> o valor oficial (store_settings) difere do valor espelhado em stores
-      — a administração será acionada para alinhar. O valor oficial é o exibido.
+      <strong>Atenção:</strong> existe uma divergência cadastrada entre os valores da sua loja — a
+      administração será acionada para alinhar. O valor oficial é o exibido.
     </span>
   </p>
 )
@@ -45,18 +44,13 @@ export const SettingsFulfillmentCard: React.FC<{
   return (
     <Card className="border-slate-200">
       <CardContent className="p-4 space-y-3" aria-label="Entregas e retiradas">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold text-slate-900">3. Entregas e retiradas</h3>
-          <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500">
-            Fonte: store_settings
-          </Badge>
-        </div>
+        <h3 className="text-xs font-semibold text-slate-900">3. Entregas e retiradas</h3>
         <SettingsLockedNote />
 
         {settingsLoaded && !settings && (
           <p className="text-[11px] text-slate-400">
-            Nenhuma configuração comercial registrada ainda — os valores abaixo vêm do espelho em
-            stores.
+            Nenhuma configuração comercial registrada ainda — os valores abaixo refletem o cadastro
+            da loja.
           </p>
         )}
 
@@ -89,11 +83,11 @@ export const SettingsFulfillmentCard: React.FC<{
           />
           <SettingsField
             label="Previsão de entrega"
-            value="Não disponível no backend ainda (sem campo dedicado em store_settings)"
+            value="Definida junto à administração Borali"
           />
           <SettingsField
             label="Instruções de retirada"
-            value="Não disponível no backend ainda (sem campo dedicado em store_settings)"
+            value="Combinadas diretamente com o estabelecimento"
           />
         </div>
       </CardContent>

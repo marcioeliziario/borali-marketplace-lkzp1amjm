@@ -51,10 +51,7 @@ export const StoreApplyConfirmation: React.FC<{ application: StoreApplication }>
               </p>
               <p className="text-[10px] text-amber-700 flex items-start gap-1 pt-1">
                 <Lock className="w-3 h-3 mt-0.5 shrink-0" aria-hidden="true" />
-                <span>
-                  Registro em modo demonstração (não gravado no banco, não enviado à rede).
-                  Persistência real disponível após homologação.
-                </span>
+                <span>Registro em modo demonstração — nenhum dado foi gravado.</span>
               </p>
             </div>
             <p className="text-[11px] text-slate-500 flex items-center justify-center gap-1.5">

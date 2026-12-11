@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { ClipboardList, Inbox, Loader2 } from 'lucide-react'
+import { Inbox, Loader2 } from 'lucide-react'
 import {
   APPLICATION_STATUS_META,
   listStoreApplications,
@@ -121,7 +121,7 @@ export const StoreApplicationsAdminPanel: React.FC = () => {
             <Inbox className="w-10 h-10 text-slate-300 mx-auto" />
             <p className="text-sm font-medium text-slate-700">Nenhuma solicitação nesta sessão.</p>
             <p className="text-xs text-slate-500">
-              Envios feitos em /venda-no-borali/solicitar aparecem aqui (em memória).
+              Envios feitos em /venda-no-borali/solicitar aparecem aqui.
             </p>
           </CardContent>
         </Card>
@@ -200,15 +200,6 @@ export const StoreApplicationsAdminPanel: React.FC = () => {
           })}
         </div>
       )}
-
-      <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 flex items-start gap-1.5">
-        <ClipboardList className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-        <span>
-          Pendência de homologação: gravar as solicitações na coleção{' '}
-          <code>store_applications</code> com as regras de pipeline — por enquanto, tudo vive apenas
-          na memória da sessão.
-        </span>
-      </div>
 
       {/* Diálogo de rejeição com justificativa obrigatória */}
       <Dialog

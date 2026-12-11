@@ -17,8 +17,10 @@ import { Rocket } from 'lucide-react'
 import { Category, Store, Product } from '@/types'
 import { getCategories, getStoresByCity, getProductsByStore } from '@/services/api'
 import { isPromoActive, getPromoInfo } from '@/lib/catalog'
+import { isDemoProduct, hideDemoStores, hideDemoProducts } from '@/lib/demo'
 import { CityBanner } from '@/components/city/CityBanner'
 import CategoryIcon from '@/components/common/CategoryIcon'
+import { EmptyState } from '@/components/common/EmptyState'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -73,8 +75,9 @@ export const MarketplaceHome: React.FC = () => {
     : 'Óbidos - PA'
   const currentCitySlug = selectedCity?.slug || 'obidos'
 
-  // Filtragem de lojas por busca e categoria
-  const filteredStores = stores.filter((store) => {
+  // Filtragem de lojas por busca e categoria (registros [DEMO] ocultos da vitrine)
+  const visibleStores = hideDemoStores(stores)
+  const filteredStores = visibleStores.filter((store) => {
     const matchesSearch =
       searchTerm.trim() === '' ||
       store.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -88,7 +91,10 @@ export const MarketplaceHome: React.FC = () => {
   })
 
   // Ofertas: SOMENTE promoções vigentes (período + preço) via util central
-  const promoProducts = popularProducts.filter((p) => isPromoActive(p))
+  const promoProducts = hideDemoProducts(popularProducts).filter((p) => isPromoActive(p))
+
+  // Há filtro de busca/categoria ativo? (diferencia "sem conteúdo" de "sem resultado de busca")
+  const hasStoreFilters = searchTerm.trim() !== '' || activeCategory !== null
 
   return (
     <div className="min-h-screen bg-[#F5F7FA]">
@@ -128,53 +134,60 @@ export const MarketplaceHome: React.FC = () => {
       />
 
       <div className="max-w-7xl mx-auto px-4 py-8 space-y-10">
-        {/* CARROSSEL DE CATEGORIAS (19 Categorias Iniciais) */}
-        <div>
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-xl font-bold text-[#172033]">Categorias Comerciais</h2>
-              <p className="text-xs text-slate-500">Explore o comércio local por segmento</p>
-            </div>
-            {activeCategory && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setActiveCategory(null)}
-                className="text-xs text-[#1754AE] hover:text-[#0D3067]"
-              >
-                Ver todas ({categories.length})
-              </Button>
-            )}
-          </div>
-
-          <div className="flex gap-3 overflow-x-auto pb-3 pt-1 scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
-            {categories.map((cat) => {
-              const isSelected = activeCategory === cat.id
-              return (
-                <button
-                  key={cat.id}
-                  onClick={() => setActiveCategory(isSelected ? null : cat.id)}
-                  className={`flex flex-col items-center justify-center p-3 rounded-2xl min-w-[105px] max-w-[110px] text-center transition-all duration-200 border flex-shrink-0 ${
-                    isSelected
-                      ? 'bg-[#1754AE] text-white border-[#1754AE] shadow-md scale-105'
-                      : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 shadow-sm hover:border-slate-300'
-                  }`}
+        {/* CATEGORIAS COMERCIAIS — estado vazio quando não há categorias visíveis */}
+        {categories.length === 0 ? (
+          <EmptyState
+            title="Novos estabelecimentos estão chegando"
+            description="Em breve você encontrará aqui os segmentos de comércio de Óbidos para explorar."
+          />
+        ) : (
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-xl font-bold text-[#172033]">Categorias Comerciais</h2>
+                <p className="text-xs text-slate-500">Explore o comércio local por segmento</p>
+              </div>
+              {activeCategory && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setActiveCategory(null)}
+                  className="text-xs text-[#1754AE] hover:text-[#0D3067]"
                 >
-                  <div
-                    className={`w-12 h-12 rounded-xl flex items-center justify-center mb-2 transition ${
-                      isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-[#1754AE]'
+                  Ver todas ({categories.length})
+                </Button>
+              )}
+            </div>
+
+            <div className="flex gap-3 overflow-x-auto pb-3 pt-1 scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
+              {categories.map((cat) => {
+                const isSelected = activeCategory === cat.id
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => setActiveCategory(isSelected ? null : cat.id)}
+                    className={`flex flex-col items-center justify-center p-3 rounded-2xl min-w-[105px] max-w-[110px] text-center transition-all duration-200 border flex-shrink-0 ${
+                      isSelected
+                        ? 'bg-[#1754AE] text-white border-[#1754AE] shadow-md scale-105'
+                        : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 shadow-sm hover:border-slate-300'
                     }`}
                   >
-                    <CategoryIcon slug={cat.slug} iconName={cat.icon} className="w-6 h-6" />
-                  </div>
-                  <span className="text-[11px] font-medium leading-tight line-clamp-2">
-                    {cat.name}
-                  </span>
-                </button>
-              )
-            })}
+                    <div
+                      className={`w-12 h-12 rounded-xl flex items-center justify-center mb-2 transition ${
+                        isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-[#1754AE]'
+                      }`}
+                    >
+                      <CategoryIcon slug={cat.slug} iconName={cat.icon} className="w-6 h-6" />
+                    </div>
+                    <span className="text-[11px] font-medium leading-tight line-clamp-2">
+                      {cat.name}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* CAMINHO PARA NOVOS ESTABELECIMENTOS (Venda no Borali) */}
         <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center gap-4 shadow-sm">
@@ -266,22 +279,33 @@ export const MarketplaceHome: React.FC = () => {
           </div>
 
           {filteredStores.length === 0 ? (
-            <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center max-w-md mx-auto my-6 space-y-3">
-              <StoreIcon className="w-10 h-10 text-slate-300 mx-auto" />
-              <p className="text-sm font-medium text-slate-700">
-                Nenhum estabelecimento encontrado nesta categoria.
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setActiveCategory(null)
-                  setSearchTerm('')
-                }}
-              >
-                Limpar filtros
-              </Button>
-            </div>
+            <EmptyState
+              icon={<StoreIcon className="w-6 h-6" aria-hidden="true" />}
+              title={
+                hasStoreFilters
+                  ? 'Nenhum estabelecimento encontrado com essa busca'
+                  : 'Novos estabelecimentos estão chegando'
+              }
+              description={
+                hasStoreFilters
+                  ? 'Tente outro termo ou explore todas as categorias.'
+                  : 'Em breve o comércio local de Óbidos estará por aqui, com entrega na sua casa.'
+              }
+              action={
+                hasStoreFilters ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setActiveCategory(null)
+                      setSearchTerm('')
+                    }}
+                  >
+                    Limpar filtros
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredStores.map((store) => (

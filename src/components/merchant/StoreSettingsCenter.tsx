@@ -1,14 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import {
-  ExternalLink,
-  Info,
-  Landmark,
-  Loader2,
-  ShieldAlert,
-  Store as StoreIcon,
-} from 'lucide-react'
+import { ExternalLink, Info, Landmark, ShieldAlert, Store as StoreIcon } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
 import type { Store } from '@/types'
@@ -30,13 +22,17 @@ import { SettingsPaymentsCard } from './SettingsPaymentsCard'
 const fmtBRL = (v: number) => `R$ ${(v || 0).toFixed(2).replace('.', ',')}`
 const fmtDate = (v?: string) => (v ? String(v).slice(0, 10).split('-').reverse().join('/') : '-')
 
-/** Nota exibida em cada card de configuração (nenhuma escrita nesta rodada). */
+/**
+ * Nota exibida em cada card de configuração (escrita do lojista ainda não
+ * liberada pelo backend — pendência registrada aqui e no README da rodada).
+ * Texto curto e amigável, sem jargão de rodada/homologação/backend.
+ */
 export const SettingsLockedNote: React.FC = () => (
   <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2 flex items-start gap-1.5">
     <Info className="w-3 h-3 mt-0.5 shrink-0" aria-hidden="true" />
     <span>
-      Edição bloqueada nesta rodada — os campos abaixo são <strong>somente leitura</strong>.
-      Disponível após homologação.
+      A edição online desses dados está sendo preparada. Por enquanto, ajustes são feitos com o
+      suporte Borali.
     </span>
   </p>
 )
@@ -93,8 +89,7 @@ export const StoreSettingsCenter: React.FC<{ store: Store | null }> = ({ store }
           <StoreIcon className="w-4 h-4 text-[#1754AE]" /> Central de Configurações
         </h2>
         <p className="text-[11px] text-slate-500">
-          Dados, funcionamento, entregas, pagamentos e mensalidade da sua loja — somente leitura
-          nesta rodada.
+          Dados, funcionamento, entregas, pagamentos e mensalidade da sua loja.
         </p>
       </div>
 
@@ -161,12 +156,7 @@ export const SettingsDuesCard: React.FC<{ store: Store | null }> = ({ store }) =
   return (
     <Card className="border-slate-200">
       <CardContent className="p-4 space-y-3" aria-label="Mensalidade Borali">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold text-slate-900">5. Mensalidade Borali</h3>
-          <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500">
-            Fonte: mensalidades da loja (merchant_dues)
-          </Badge>
-        </div>
+        <h3 className="text-xs font-semibold text-slate-900">5. Mensalidade Borali</h3>
         <SettingsLockedNote />
 
         {isBlocked && (

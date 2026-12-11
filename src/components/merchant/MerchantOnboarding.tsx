@@ -12,7 +12,6 @@ import {
   Store as StoreIcon,
   Truck,
   Wallet,
-  XCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -57,13 +56,13 @@ interface Props {
   onOpenCategoryManager: () => void
 }
 
-/** Nota padrão de passo bloqueado (pendência registrada). */
-const LockedNote: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+/** Nota padrão de passo ainda não liberado (texto curto, sem jargão técnico). */
+const LockedNote: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
   <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
     <Lock className="w-3.5 h-3.5 text-amber-600 mt-0.5 shrink-0" aria-hidden="true" />
     <p className="text-[11px] text-amber-800">
-      <strong>Bloqueado nesta fase:</strong> {children}{' '}
-      <span className="text-amber-700">— disponível após homologação/liberação.</span>
+      Ajuste feito com a administração Borali por enquanto.{' '}
+      {children ? <span className="hidden">{children}</span> : null}
     </p>
   </div>
 )
@@ -168,9 +167,8 @@ export const MerchantOnboarding: React.FC<Props> = ({
           Integração inicial — {store.name}
         </AlertTitle>
         <AlertDescription className="text-xs text-blue-800">
-          Complete os passos abaixo para deixar sua loja pronta. Passos com escrita permitida estão
-          ativos; os que dependem de novas permissões aparecem como leitura + bloqueio,{' '}
-          <strong>disponível após homologação</strong>.
+          Complete os passos abaixo para deixar sua loja pronta. Alguns ajustes são feitos junto à
+          administração Borali nesta etapa.
         </AlertDescription>
       </Alert>
 
@@ -205,10 +203,7 @@ export const MerchantOnboarding: React.FC<Props> = ({
               .join(', ')}
           />
         </div>
-        <LockedNote>
-          a edição dos dados de identidade da loja (coleção <code>stores</code>) exige permissão de
-          escrita do lojista ainda não liberada.
-        </LockedNote>
+        <LockedNote />
       </StepCard>
 
       {/* 2. Horários */}
@@ -221,10 +216,7 @@ export const MerchantOnboarding: React.FC<Props> = ({
         <div className="rounded-lg border border-slate-200 px-3 py-1">
           <ReadRow label="Horário cadastrado" value={hours} />
         </div>
-        <LockedNote>
-          a gravação de horários em <code>stores.opening_hours</code> é feita hoje pela
-          administração.
-        </LockedNote>
+        <LockedNote />
       </StepCard>
 
       {/* 3. Pagamentos */}
@@ -272,14 +264,11 @@ export const MerchantOnboarding: React.FC<Props> = ({
           />
           {!settings && (
             <p className="text-[11px] text-slate-400 py-2">
-              Nenhuma configuração de pagamentos encontrada para esta loja (store_settings vazio).
+              Nenhuma configuração de pagamentos registrada para esta loja ainda.
             </p>
           )}
         </div>
-        <LockedNote>
-          os campos de pagamento de <code>store_settings</code> são gravados hoje apenas pela
-          administração.
-        </LockedNote>
+        <LockedNote />
       </StepCard>
 
       {/* 4. Entregas e retiradas */}
@@ -317,14 +306,11 @@ export const MerchantOnboarding: React.FC<Props> = ({
           />
           {!settings && (
             <p className="text-[11px] text-slate-400 py-2">
-              Nenhuma configuração de operação encontrada para esta loja (store_settings vazio).
+              Nenhuma configuração de operação registrada para esta loja ainda.
             </p>
           )}
         </div>
-        <LockedNote>
-          taxas, mínimos e modalidades de <code>store_settings</code> são gravados hoje apenas pela
-          administração.
-        </LockedNote>
+        <LockedNote />
       </StepCard>
 
       {/* 5. Categorias internas */}
@@ -396,20 +382,17 @@ export const MerchantOnboarding: React.FC<Props> = ({
           Após concluir a configuração, a ativação no marketplace é feita pela administração Borali.
         </p>
         <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
-          <XCircle className="w-3.5 h-3.5 text-amber-600 mt-0.5 shrink-0" aria-hidden="true" />
+          <Lock className="w-3.5 h-3.5 text-amber-600 mt-0.5 shrink-0" aria-hidden="true" />
           <p className="text-[11px] text-amber-800">
-            <strong>Passo bloqueado:</strong> solicitar a ativação exige endpoint/coleção de
-            ativação e permissão de escrita ainda não homologados —{' '}
-            <strong>disponível após homologação/liberação</strong>. Pendência registrada: criar
-            rota/coleção "solicitar ativação" (ex.: campo em <code>store_applications</code> ou
-            coleção dedicada) e regra de escrita do lojista.
+            A ativação é confirmada pela administração Borali assim que todos os passos anteriores
+            estiverem concluídos.
           </p>
         </div>
         <Button size="sm" disabled className="text-xs" aria-describedby="ativacao-bloqueada">
           <Lock className="w-3.5 h-3.5 mr-1" /> Solicitar ativação
         </Button>
         <span id="ativacao-bloqueada" className="sr-only">
-          Bloqueado: disponível após homologação.
+          Ajuste feito com a administração Borali por enquanto.
         </span>
       </StepCard>
     </div>

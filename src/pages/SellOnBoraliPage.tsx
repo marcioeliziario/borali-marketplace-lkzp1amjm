@@ -202,8 +202,7 @@ export const SellOnBoraliPage: React.FC = () => {
                     <Wallet className="w-4 h-4" aria-hidden="true" /> Mensalidade fixa
                   </p>
                   <p className="text-xs text-blue-800 mt-1">
-                    Valor mensal por estabelecimento. <strong>Consulte a administração</strong> — o
-                    valor ainda não foi configurado nesta homologação.
+                    Valor mensal por estabelecimento. <strong>Consulte a administração</strong>.
                   </p>
                 </div>
               </div>
