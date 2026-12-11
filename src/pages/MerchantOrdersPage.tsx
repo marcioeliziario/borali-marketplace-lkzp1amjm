@@ -136,9 +136,13 @@ export const MerchantOrdersPage: React.FC = () => {
   const [reasonFor, setReasonFor] = useState<Order | null>(null)
   const [cancelFromDetail, setCancelFromDetail] = useState<Order | null>(null)
 
-  // Central de Notificações: subscribe realtime orders (regras da coleção
-  // já isolam por loja) + dedupe de alertas + som + estado de conexão.
+  // Central de Notificações: consome o store SINGLETON (a MESMA instância do
+  // painel — nunca uma segunda conexão realtime) + dedupe de alertas + som.
   const notifications = useMerchantNotifications(user?.store_id, true)
+  const { markSeen: markSeenBase } = notifications
+
+  /** Marca um pedido como lido (visualizado ou atendido) — estado de LEITURA. */
+  const markSeen = useCallback((orderId: string) => markSeenBase(orderId), [markSeenBase])
 
   // Espelha a fila do hook (que já inclui o snapshot inicial + updates
   // realtime) para o estado local, evitando re-render desnecessário.
@@ -217,6 +221,7 @@ export const MerchantOrdersPage: React.FC = () => {
     setBusyId(order.id)
     try {
       await changeOrderStatus(order.id, { to_status: to, cancel_reason: reason })
+      markSeen(order.id) // ATENDER o pedido também conta como leitura — anel vermelho some
       setOrders((prev) =>
         prev.map((o) =>
           o.id === order.id
@@ -402,7 +407,10 @@ export const MerchantOrdersPage: React.FC = () => {
                 order={order}
                 busy={busyId === order.id}
                 unread={notifications.unreadIds.includes(order.id)}
-                onOpenDetail={() => setDetailId(order.id)}
+                onOpenDetail={() => {
+                  markSeen(order.id)
+                  setDetailId(order.id)
+                }}
                 onPrimary={(to) => applyStatus(order, to)}
                 onRefuse={() => openReason(order)}
               />
@@ -429,6 +437,7 @@ export const MerchantOrdersPage: React.FC = () => {
         onStatus={async (to, reason) => {
           const order = orders.find((o) => o.id === detailId)
           if (order) {
+            markSeen(order.id)
             setDetailId('')
             await applyStatus(order, to, reason)
           }
@@ -477,7 +486,7 @@ const OrderRow: React.FC<{
           : 'bg-white border-slate-200'
       }`}
     >
-      {unread && <p className="sr-only">Pedido ainda não atendido</p>}
+      {unread && <p className="sr-only">Pedido não lido — toque para visualizar</p>}
       <div className="flex items-start justify-between gap-3">
         <button
           onClick={onOpenDetail}

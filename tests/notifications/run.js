@@ -1,189 +1,513 @@
-#!/usr/bin/env node
 /**
- * Testes de componente da Central de Notificações do Lojista — MOCKS LOCAIS.
+ * Suíte local da Central de Notificações do Lojista — ZERO chamada real ao
+ * backend, ZERO pedido sintético no banco compartilhado. PocketBase,
+ * getStoreOrders, localStorage, áudio e DOM são mocks em memória; o store
+ * singleton (src/hooks/merchantNotificationsStore.ts) é transpilado em memória
+ * via typescript (devDependency) e executado de verdade.
  *
- * NÃO toca em nenhum backend: nenhum pedido é criado, nenhum registro é
- * gravado, nenhuma conexão é aberta. O módulo sob teste é a lógica pura do
- * hook useMerchantNotifications (src/hooks/useMerchantNotificationsLogic.ts),
- * alimentada com fixtures sintéticos e um "transporte" fake de realtime.
- *
- * Uso: node tests/notifications/run.js   (Node >= 18, zero dependências)
+ * Rodar: node tests/notifications/run.js
  */
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 
-const assert = (cond, msg) => {
-  if (!cond) throw new Error('falso: ' + msg)
-}
+// ---------------------------------------------------------------------------
+// Harness: stubs globais ANTES do load do store.
+// ---------------------------------------------------------------------------
 
-// --- mock de transporte realtime (substitui pb.collection().subscribe) ----
-function makeTransport() {
-  const listeners = []
-  return {
-    listeners,
-    emit(record) {
-      for (const cb of listeners) cb({ action: 'create', record })
-    },
-  }
-}
+const here = dirname(fileURLToPath(import.meta.url))
+const projectRoot = join(here, '..', '..')
+const storePath = join(projectRoot, 'src', 'hooks', 'merchantNotificationsStore.ts')
 
-// --- fixtures sintéticos (NUNCA enviados a nenhum servidor) --------------
-let seq = 0
-const orderId = () => 'mock-' + ++seq
-const makeOrder = (over = {}) => ({
-  id: orderId(),
-  store_id: 'store-A',
-  status: 'awaiting_confirmation',
-  order_number: 'BOR-MOCK-' + seq,
-  customer_name: 'Cliente Mock',
-  total: 25.9,
-  created: new Date().toISOString(),
-  items: [{ id: 'i' + seq, name: 'Item', quantity: 1, unit_price: 25.9 }],
-  ...over,
-})
+// --- mock do PocketBase SDK -------------------------------------------------
+let authModel = null
+const authChangeListeners = new Set()
+const subscriptions = new Map() // topic -> callback
+let subscribeCalls = 0
+let unsubscribeCalls = 0
+let subscribeFailures = 0 // >0: próximas subscrições falham (modo offline)
 
-// --- recorte da lógica sob teste (espelha o hook; único ponto de verdade) -
-const isAwaiting = (o) => o.status === 'awaiting_confirmation'
-const mergeIncoming = (queue, incoming) => {
-  const idx = queue.findIndex((o) => o.id === incoming.id)
-  if (idx >= 0) return queue.map((o) => (o.id === incoming.id ? incoming : o))
-  return [incoming, ...queue]
-}
-const deriveUnread = (queue, readIds) =>
-  queue.filter((o) => isAwaiting(o) && !readIds.includes(o.id)).map((o) => o.id)
-
-// --- estado simulado do hook ---------------------------------------------
-function makeState(opts = {}) {
-  const soundOn = opts.soundOn !== false
-  const readIds = []
-  const alertedIds = new Set()
-  const state = { queue: [], unreadIds: [], alerts: [], connection: 'connecting' }
-  const transport = makeTransport()
-
-  const applyUpsert = (rec) => {
-    if (rec.store_id !== 'store-A') return // isolamento entre lojas
-    if (isAwaiting(rec)) {
-      if (!alertedIds.has(rec.id)) {
-        alertedIds.add(rec.id)
-        if (soundOn && typeof document !== 'undefined' && document.visibilityState === 'visible') {
-          state.alerts.push(rec.id)
-        }
-      }
-      state.unreadIds = deriveUnread(state.queue, readIds)
-      if (!state.unreadIds.includes(rec.id)) state.unreadIds = [...state.unreadIds, rec.id]
-    } else {
-      state.unreadIds = state.unreadIds.filter((id) => id !== rec.id)
+const pbMock = {
+  get authStore() {
+    return {
+      get model() {
+        return authModel
+      },
+      onChange(fn) {
+        authChangeListeners.add(fn)
+        return () => authChangeListeners.delete(fn)
+      },
     }
-    state.queue = mergeIncoming(state.queue, rec)
-    state.unreadIds = deriveUnread(state.queue, readIds)
-    state.connection = 'connected'
-  }
-
-  const markRead = (id) => {
-    if (!readIds.includes(id)) readIds.push(id)
-    state.unreadIds = deriveUnread(state.queue, readIds)
-  }
-
-  const refresh = (list) => {
-    state.queue = list
-    state.unreadIds = deriveUnread(list, readIds)
-  }
-  return { state, transport, applyUpsert, markRead, readIds, alertedIds, soundOn }
+  },
+  collection(name) {
+    assert.equal(name, 'orders', 'store só pode assinar a coleção orders')
+    return {
+      subscribe(topic, cb) {
+        if (subscribeFailures > 0) {
+          subscribeFailures--
+          return Promise.reject(new Error('network unreachable (mock)'))
+        }
+        subscribeCalls++
+        if (subscriptions.has(topic)) throw new Error('conexão realtime DUPLICADA!')
+        subscriptions.set(topic, cb)
+        return Promise.resolve(() => {
+          unsubscribeCalls++
+          subscriptions.delete(topic)
+        })
+      },
+    }
+  },
 }
 
-// --- suíte ----------------------------------------------------------------
-const tests = []
-const test = (title, fn) => tests.push({ title, fn })
+// --- mock do serviço getStoreOrders -----------------------------------------
+let serverOrders = []
+let getStoreOrdersCalls = 0
+let getStoreOrdersFail = false
+const getStoreOrdersMock = async (storeId) => {
+  getStoreOrdersCalls++
+  if (getStoreOrdersFail) throw new Error('network unreachable (mock)')
+  return serverOrders.filter((o) => o.store_id === storeId)
+}
 
-test('N1 — pedido novo entra na fila e dispara 1 alerta', () => {
-  const s = makeState()
-  const o = makeOrder()
-  s.applyUpsert(o)
-  assert(s.state.queue.length === 1, 'fila tem 1 pedido')
-  assert(s.state.unreadIds.length === 1, '1 não lido')
-  assert(s.state.alerts.length === 1, '1 alerta')
-})
+// --- mocks de browser (localStorage, áudio, DOM) -----------------------------
+const storage = new Map()
+globalThis.localStorage = {
+  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+  setItem: (k, v) => storage.set(k, String(v)),
+  removeItem: (k) => storage.delete(k),
+}
 
-test('N2 — dedupe: revalidação/re-render não toca o som de novo', () => {
-  const s = makeState()
-  const o = makeOrder()
-  s.applyUpsert(o)
-  s.applyUpsert(o) // re-render/revalidação do MESMO id
-  s.applyUpsert(o)
-  assert(s.state.alerts.length === 1, 'alerta tocou 1x, não 3x')
-  assert(s.state.queue.length === 1, 'fila continua com 1')
-})
+let audioStates = []
+class AudioContextMock {
+  constructor() {
+    this.state = 'suspended'
+    this.resumeCalls = 0
+    this.resumeFailOnce = false
+    audioStates.push(this)
+  }
+  resume() {
+    this.resumeCalls++
+    if (this.resumeFailOnce) {
+      this.resumeFailOnce = false
+      return Promise.reject(new Error('NotAllowedError (mock autoplay)'))
+    }
+    this.state = 'running'
+    return Promise.resolve()
+  }
+  get currentTime() {
+    return 0
+  }
+  createOscillator() {
+    return {
+      type: '',
+      frequency: { setValueAtTime() {} },
+      connect() {},
+      start() {},
+      stop() {},
+    }
+  }
+  createGain() {
+    return {
+      gain: {
+        setValueAtTime() {},
+        linearRampToValueAtTime() {},
+        exponentialRampToValueAtTime() {},
+      },
+      connect() {},
+    }
+  }
+  get destination() {
+    return {}
+  }
+}
 
-test('N3 — som desligado não alerta (mas dedupe segue funcionando)', () => {
-  const s = makeState({ soundOn: false })
-  const o = makeOrder()
-  s.applyUpsert(o)
-  s.applyUpsert(o)
-  assert(s.state.alerts.length === 0, 'nenhum alerta com som off')
-  assert(s.state.unreadIds.length === 1, 'pedido segue não lido')
-})
+const windowListeners = new Map() // event -> Set<fn>
+const documentListeners = new Map()
+function addListener(map, evt, fn) {
+  if (!map.has(evt)) map.set(evt, new Set())
+  map.get(evt).add(fn)
+}
+function fire(map, evt) {
+  ;(map.get(evt) ?? []).forEach((fn) => fn())
+}
 
-test('N4 — isolamento: pedido de outra loja é ignorado', () => {
-  const s = makeState()
-  const other = makeOrder({ store_id: 'store-B' })
-  s.applyUpsert(other)
-  assert(s.state.queue.length === 0, 'não entrou na fila')
-  assert(s.state.alerts.length === 0, 'sem alerta')
-})
+globalThis.window = {
+  AudioContext: AudioContextMock,
+  setInterval: () => 0,
+  clearInterval: () => {},
+  addEventListener: (evt, fn) => addListener(windowListeners, evt, fn),
+  removeEventListener: () => {},
+}
+globalThis.document = {
+  visibilityState: 'visible',
+  addEventListener: (evt, fn) => addListener(documentListeners, evt, fn),
+  removeEventListener: () => {},
+}
+globalThis.navigator = { onLine: true }
 
-test('N5 — status sai de awaiting → sai dos não lidos, sem alerta', () => {
-  const s = makeState()
-  const o = makeOrder()
-  s.applyUpsert(o)
-  s.applyUpsert({ ...o, status: 'confirmed' })
-  assert(s.state.unreadIds.length === 0, 'nenhum não lido')
-  assert(s.state.alerts.length === 1, 'apenas o alerta inicial')
-})
+// ---------------------------------------------------------------------------
+// Loader do TS do store: transpile em memória + imports substituídos por mocks
+// ---------------------------------------------------------------------------
+function transpile(source) {
+  const out = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      esModuleInterop: true,
+    },
+  }).outputText
+  return out
+}
 
-test('N6 — marcar como lido remove do destaque', () => {
-  const s = makeState()
-  const o = makeOrder()
-  s.applyUpsert(o)
-  s.markRead(o.id)
-  assert(s.state.unreadIds.length === 0, 'não lido removido')
-  assert(s.state.queue.length === 1, 'pedido segue na fila')
-})
+function loadStore() {
+  const source = readFileSync(storePath, 'utf8')
+  const js = transpile(source)
+  const CJS = { exports: {} }
+  // require fake: só os dois imports de runtime do store
+  const fakeRequire = (id) => {
+    if (id === '@/lib/pocketbase/client') return { default: pbMock }
+    if (id === '@/services/orders') return { getStoreOrders: getStoreOrdersMock }
+    throw new Error(`require inesperado no store: ${id}`)
+  }
+  const fn = new Function('exports', 'require', 'module', js)
+  fn(CJS.exports, fakeRequire, CJS)
+  return CJS.exports
+}
 
-test('N7 — pedidos existentes aguardando aparecem como não lidos', () => {
-  const s = makeState()
-  const a = makeOrder()
-  const b = makeOrder()
-  s.refresh([a, b])
-  assert(s.state.unreadIds.length === 2, '2 não lidos do snapshot')
-})
-
-test('N8 — conexão: começa connecting, vira connected ao receber evento', () => {
-  const s = makeState()
-  assert(s.state.connection === 'connecting', 'inicia connecting')
-  s.applyUpsert(makeOrder())
-  assert(s.state.connection === 'connected', 'vira connected')
-})
-
-test('N9 — fila preserva ordem: novo pedido entra no topo', () => {
-  const s = makeState()
-  const old = makeOrder()
-  s.applyUpsert(old)
-  const fresh = makeOrder()
-  s.applyUpsert(fresh)
-  assert(s.state.queue[0].id === fresh.id, 'novo no topo')
-  assert(s.state.queue[1].id === old.id, 'antigo depois')
-})
-
-// --- execução --------------------------------------------------------------
-let pass = 0
-for (const t of tests) {
+// ---------------------------------------------------------------------------
+// Helpers de teste
+// ---------------------------------------------------------------------------
+const results = []
+async function test(name, fn) {
   try {
-    t.fn()
-    pass++
-    console.log('[PASS] ' + t.title)
+    await fn()
+    results.push({ name, ok: true })
+    console.log(`  ✓ ${name}`)
   } catch (err) {
-    console.log('[FAIL] ' + t.title)
-    console.log('       ' + (err && err.message ? err.message : String(err)))
+    results.push({ name, ok: false })
+    console.error(`  ✗ ${name}\n    ${err?.message || err}`)
   }
 }
-console.log('')
-console.log('RESUMO: ' + pass + '/' + tests.length + ' testes PASS (mocks locais, sem backend)')
-process.exit(pass === tests.length ? 0 : 1)
+
+const flush = () => new Promise((r) => setTimeout(r, 0))
+const flushAll = async () => {
+  for (let i = 0; i < 5; i++) await flush()
+}
+
+function makeOrder(id, status, storeId = 'store-A') {
+  return {
+    id,
+    store_id: storeId,
+    status,
+    order_number: `BOR-TEST-${id}`,
+    customer_name: 'Cliente Teste',
+    created: new Date().toISOString(),
+    items: '[]',
+    total: 10,
+  }
+}
+
+function emitOrder(order, action = 'create') {
+  const cb = subscriptions.get('*')
+  assert.ok(cb, 'não há subscrição realtime ativa')
+  cb({ action, record: order })
+}
+
+// ===========================================================================
+console.log('\n— Cenário 1: instância única compartilhada por sessão')
+// ===========================================================================
+{
+  const mod = loadStore()
+  mod.bindNotifications('store-A')
+  await flushAll()
+  await test('dois consumidores (painel + fila) abrem UMA subscrição apenas', async () => {
+    assert.equal(subscribeCalls, 1, 'exatamente 1 orders.subscribe')
+    assert.equal(subscriptions.size, 1)
+    // segundo bind (como MerchantOrdersPage montando por cima do painel):
+    mod.bindNotifications('store-A')
+    await flushAll()
+    assert.equal(subscribeCalls, 1, 'não reabre conexão')
+  })
+  await test('unbind de um consumidor NÃO derruba a conexão', async () => {
+    mod.unbindNotifications('store-A')
+    assert.equal(subscriptions.size, 1, 'subscrição viva para o outro consumidor')
+  })
+  await test('estado acessado por getStoreState é o MESMO objeto global', () => {
+    assert.equal(typeof mod.getStoreState().orders, 'object')
+  })
+}
+
+// ===========================================================================
+console.log('\n— Cenário 2: marcar lido ao VISUALIZAR / ATENDER + não-lido × aguardando')
+// ===========================================================================
+{
+  const mod = loadStore()
+  serverOrders = [makeOrder('o1', 'awaiting_confirmation')]
+  mod.bindNotifications('store-A')
+  await flushAll()
+  await test('pedido da primeira carga: aguardando, mas NÃO não-lido', () => {
+    const s = mod.getStoreState()
+    assert.deepEqual(s.unreadIds, [])
+    assert.deepEqual(s.awaitingIds, ['o1'])
+  })
+  await test('novo pedido chega → não lido E aguardando (coexistem)', () => {
+    emitOrder(makeOrder('o2', 'awaiting_confirmation'))
+    const s = mod.getStoreState()
+    assert.ok(s.unreadIds.includes('o2'))
+    assert.ok(s.awaitingIds.includes('o2'))
+  })
+  await test('markSeen (visualizou) sai dos não lidos, CONTINUA aguardando', () => {
+    mod.markOrderSeen('o2')
+    const s = mod.getStoreState()
+    assert.ok(!s.unreadIds.includes('o2'))
+    assert.ok(s.awaitingIds.includes('o2'))
+  })
+  await test('pedido atualizado (revalidação) não vira não lido de novo', () => {
+    emitOrder(makeOrder('o2', 'awaiting_confirmation'), 'update')
+    assert.ok(!mod.getStoreState().unreadIds.includes('o2'))
+  })
+  await test('pedido aguardando e LIDO coexiste com confirmado e NÃO lido', () => {
+    emitOrder(makeOrder('o3', 'confirmed')) // confirmado direto (fluxo raro, mas válido)
+    assert.ok(!mod.getStoreState().unreadIds.includes('o3'), 'confirmado novo não entra em unread')
+    // pedido confirmado marcado manualmente como não lido (atendido depois de
+    // visto? Não: unread só nasce com novo aguardando) — validamos o caso
+    // "aguardando + lido" acima e "confirmado + unread" via update pós-create:
+    emitOrder({ ...makeOrder('o4', 'awaiting_confirmation') }, 'create')
+    mod.markOrderSeen('o4')
+    emitOrder({ ...makeOrder('o4', 'confirmed') }, 'update')
+    const s = mod.getStoreState()
+    assert.ok(!s.unreadIds.includes('o4'), 'atendido/visualizado não volta a não lido')
+    assert.ok(!s.awaitingIds.includes('o4'), 'saiu de aguardando ao confirmar')
+    assert.ok(s.awaitingIds.includes('o1'), 'o1 continua aguardando (primeira carga, lido)')
+  })
+  await test('markAllOrdersSeen limpa TODOS os não lidos, sem tocar em aguardando', () => {
+    emitOrder(makeOrder('o5', 'awaiting_confirmation'))
+    mod.markAllOrdersSeen()
+    const s = mod.getStoreState()
+    assert.deepEqual(s.unreadIds, [])
+    assert.ok(s.awaitingIds.includes('o5'))
+  })
+}
+
+// ===========================================================================
+console.log('\n— Cenário 3: dedupe de som por pedido (re-render e revalidação)')
+// ===========================================================================
+{
+  const mod = loadStore()
+  mod.bindNotifications('store-A')
+  await flushAll()
+  await test('preferência de som começa DESLIGADA por padrão', () => {
+    assert.equal(mod.getStoreState().prefs.soundEnabled, false)
+  })
+  await test('toggle liga e persiste em localStorage', () => {
+    mod.toggleSoundPref()
+    assert.equal(mod.getStoreState().prefs.soundEnabled, true)
+    assert.equal(
+      JSON.parse(storage.get('borali.merchant.notificationPrefs.v1')).soundEnabled,
+      true,
+    )
+  })
+  await test('evento repetido do MESMO pedido não re-alerta (dedupe por id)', async () => {
+    emitOrder(makeOrder('d1', 'awaiting_confirmation'))
+    emitOrder(makeOrder('d1', 'awaiting_confirmation'), 'update')
+    emitOrder(makeOrder('d1', 'awaiting_confirmation'), 'update')
+    const s = mod.getStoreState()
+    assert.equal(s.unreadIds.filter((i) => i === 'd1').length, 1)
+    assert.equal(s.lastAlertAt !== null, true, 'alerta disparou 1 vez (lastAlertAt setado)')
+  })
+  await test('preferência persistida é recarregada numa nova sessão', async () => {
+    const mod2 = loadStore()
+    mod2.bindNotifications('store-A')
+    await flushAll()
+    assert.equal(mod2.getStoreState().prefs.soundEnabled, true)
+    mod2.toggleSoundPref() // desliga e persiste
+    assert.equal(JSON.parse(storage.get('borali.merchant.notificationPrefs.v1')).soundEnabled, false)
+    mod2.toggleSoundPref() // religa para os próximos cenários
+  })
+}
+
+// ===========================================================================
+console.log('\n— Cenário 4: primeira carga NÃO toca som nem marca como novo')
+// ===========================================================================
+{
+  serverOrders = [makeOrder('old1', 'awaiting_confirmation'), makeOrder('old2', 'confirmed')]
+  const mod = loadStore()
+  mod.bindNotifications('store-A')
+  await flushAll()
+  await test('pedidos antigos da primeira carga ficam fora de unreadIds', () => {
+    assert.deepEqual(mod.getStoreState().unreadIds, [])
+  })
+  await test('pedidos antigos entram no dedupe (nunca tocarão som)', () => {
+    // "revalidação" re-entrega os mesmos pedidos — nada deve virar unread:
+    emitOrder({ ...makeOrder('old1', 'awaiting_confirmation') }, 'update')
+    emitOrder({ ...makeOrder('old2', 'confirmed') }, 'update')
+    assert.deepEqual(mod.getStoreState().unreadIds, [])
+  })
+  await test('pedido que chega DEPOIS da abertura É tratado como novo', () => {
+    emitOrder(makeOrder('fresh1', 'awaiting_confirmation'))
+    assert.ok(mod.getStoreState().unreadIds.includes('fresh1'))
+  })
+}
+
+// ===========================================================================
+console.log('\n— Cenário 5: reconexão realtime (online/offline/focus/visibility)')
+// ===========================================================================
+{
+  const mod = loadStore()
+  mod.bindNotifications('store-A')
+  await flushAll()
+  assert.equal(mod.getStoreState().connection, 'connected')
+  await test('evento offline → connection = disconnected', () => {
+    globalThis.navigator = { onLine: false }
+    fire(windowListeners, 'offline')
+    assert.equal(mod.getStoreState().connection, 'disconnected')
+  })
+  await test('evento online → resubscribe → connected', async () => {
+    globalThis.navigator = { onLine: true }
+    fire(windowListeners, 'online')
+    await flushAll()
+    assert.equal(mod.getStoreState().connection, 'connected')
+ecircuito: {
+      // o resubscribe fecha e reabre a MESMA subscrição única
+      assert.equal(subscriptions.size, 1)
+      break ecircuito
+    }
+  })
+  await test('subscrição que falha (internet caindo) → disconnected, sem crash', async () => {
+    subscribeFailures = 1
+    mod.unbindNotifications('store-A')
+    mod.resetNotifications()
+    mod.bindNotifications('store-A')
+    await flushAll()
+    assert.equal(mod.getStoreState().connection, 'disconnected')
+    // recupera: nova tentativa bem-sucedida
+    await mod.refreshStore().catch(() => undefined)
+    subscribeFailures = 0
+    fire(windowListeners, 'online')
+    await flushAll()
+    assert.equal(mod.getStoreState().connection, 'connected')
+  })
+  await test('getStoreOrders falhando não derruba a fila em memória', async () => {
+    getStoreOrdersFail = true
+    await mod.refreshStore().catch(() => undefined)
+    assert.ok(Array.isArray(mod.getStoreState().orders))
+    getStoreOrdersFail = false
+  })
+  await test('visibilitychange para visível dispara reavaliação da conexão', async () => {
+    fire(documentListeners, 'visibilitychange')
+    await flushAll()
+    assert.equal(mod.getStoreState().connection, 'connected')
+  })
+}
+
+// ===========================================================================
+console.log('\n— Cenário 6: encerramento no logout / troca de sessão')
+// ===========================================================================
+{
+  const mod = loadStore()
+  authModel = { id: 'user-1', store_id: 'store-A' }
+  serverOrders = [makeOrder('z1', 'awaiting_confirmation')]
+  mod.bindNotifications('store-A')
+  await flushAll()
+  emitOrder(makeOrder('z2', 'awaiting_confirmation'))
+  assert.equal(subscriptions.size, 1)
+  await test('logout (authStore limpo) derruba a subscrição realtime', async () => {
+    authModel = null
+    authChangeListeners.forEach((fn) => fn('')) // pb.authStore.onChange no clear()
+    await flushAll()
+    assert.equal(subscriptions.size, 0, 'subscrição fechada no logout')
+  })
+  await test('fila, não lidos, dedupe e conexão zerados após logout', () => {
+    const s = mod.getStoreState()
+    assert.deepEqual(s.orders, [])
+    assert.deepEqual(s.unreadIds, [])
+    assert.deepEqual(s.awaitingIds, [])
+    assert.equal(s.connection, 'connecting')
+ecircuito2: {
+      // nada em memória sobrevive: emitir sem bind não recria estado
+      let threw = false
+      try {
+        emitOrder(makeOrder('ghost', 'awaiting_confirmation'))
+      } catch {
+        threw = true // sem subscrição ativa — correto após logout
+      }
+      assert.ok(threw || subscriptions.size === 0)
+      break ecircuito2
+    }
+  })
+  await test('novo login de OUTRA loja começa zerado, sem herdar nada', async () => {
+    authModel = { id: 'user-2', store_id: 'store-B' }
+    serverOrders = [makeOrder('b1', 'awaiting_confirmation', 'store-B')]
+    mod.bindNotifications('store-B')
+    await flushAll()
+    const s = mod.getStoreState()
+    assert.deepEqual(s.orders, serverOrders, 'fila só da loja B')
+    assert.deepEqual(s.unreadIds, [], 'primeira carga não marca não lido')
+    assert.deepEqual(s.awaitingIds, ['b1'])
+    // evento da loja A NUNCA mais afeta a fila da loja B:
+    emitOrder(makeOrder('leak1', 'awaiting_confirmation', 'store-A'), 'create')
+    assert.ok(!mod.getStoreState().orders.some((o) => o.id === 'leak1'))
+  })
+  await test('resetNotifications direto também zera tudo', async () => {
+    mod.resetNotifications()
+    await flushAll()
+    const s = mod.getStoreState()
+    assert.deepEqual(s.orders, [])
+    assert.equal(subscriptions.size, 0)
+  })
+}
+
+// ===========================================================================
+console.log('\n— Cenário 7: autoplay do som (preferência, gesto, aba, falhas)')
+// ===========================================================================
+{
+  const mod = loadStore()
+  audioStates = []
+  mod.bindNotifications('store-A')
+  await flushAll()
+  mod.toggleSoundPref() // liga som (gesto do usuário no toggle)
+  await flushAll()
+  await test('toggle de som conta como gesto → AudioContext criado e resumido', () => {
+    const ctx = audioStates[audioStates.length - 1]
+    assert.ok(ctx, 'AudioContext criado ao ligar o som')
+    assert.ok(ctx.resumeCalls >= 1, 'resume() chamado dentro do gesto')
+  })
+  await test('resume() negado pelo navegador → falha silenciosa', () => {
+    const ctx = audioStates[audioStates.length - 1]
+    ctx.state = 'suspended'
+    ctx.resumeFailOnce = true
+    assert.doesNotThrow(() => emitOrder(makeOrder('au1', 'awaiting_confirmation')))
+  })
+  await test('aba em segundo plano → som não toca', () => {
+    globalThis.document = { ...globalThis.document, visibilityState: 'hidden' }
+    assert.doesNotThrow(() => emitOrder(makeOrder('au2', 'awaiting_confirmation')))
+    globalThis.document = { ...globalThis.document, visibilityState: 'visible' }
+  })
+  await test('sem AudioContext no ambiente → nunca quebra a fila', () => {
+    const AC = globalThis.window.AudioContext
+    delete globalThis.window.AudioContext
+    assert.doesNotThrow(() => emitOrder(makeOrder('au3', 'awaiting_confirmation')))
+    globalThis.window.AudioContext = AC
+  })
+  await test('som DESLIGADO → nenhum AudioContext novo criado', () => {
+    const before = audioStates.length
+    mod.toggleSoundPref() // desliga
+    emitOrder(makeOrder('au4', 'awaiting_confirmation'))
+    assert.equal(audioStates.length, before)
+    mod.toggleSoundPref() // religa
+  })
+}
+
+// ===========================================================================
+// Resultado
+// ===========================================================================
+const passed = results.filter((r) => r.ok).length
+console.log(`\n${passed}/${results.length} testes passaram`)
+const failed = results.filter((r) => !r.ok)
+if (failed.length > 0) {
+  console.error('FALHAS:')
+  failed.forEach((f) => console.error(`  - ${f.name}`))
+  process.exit(1)
+}

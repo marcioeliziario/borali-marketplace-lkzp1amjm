@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Bell, Loader2, RefreshCw, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react'
+import { Bell, Inbox, Loader2, RefreshCw, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -40,24 +40,19 @@ const CONNECTION_META: Record<
 }
 
 /**
- * Barra da Central de Notificações do Lojista:
- * contador de pedidos aguardando confirmação + sino + botão de som +
- * estado de conexão realtime. Mobile-first, usa o padrão visual do painel.
+ * Barra da Central de Notificações do Lojista (consumidor do store SINGLETON —
+ * painel e fila compartilham a MESMA instância/estados):
+ * - contador de pedidos NÃO LIDOS (estado de leitura, destaque vermelho);
+ * - contador de pedidos AGUARDANDO CONFIRMAÇÃO (estado do pedido);
+ * - botão de som (preferência persistida em localStorage);
+ * - estado de conexão realtime, refletindo reconectando/conectado.
  */
 export function MerchantNotificationBar({ storeId, hideQueueLink = false }: Props) {
-  const {
-    awaitingCount,
-    unreadIds,
-    connection,
-    prefs,
-    toggleSound,
-    refresh,
-    loading,
-    markAllSeen,
-  } = useMerchantNotifications(storeId, true)
+  const { awaitingIds, unreadIds, connection, prefs, toggleSound, refresh, loading, markAllSeen } =
+    useMerchantNotifications(storeId, true)
 
   const conn = CONNECTION_META[connection]
-  const pulse = unreadIds.length > 0
+  const unreadPulse = unreadIds.length > 0
 
   return (
     <section
@@ -65,18 +60,18 @@ export function MerchantNotificationBar({ storeId, hideQueueLink = false }: Prop
       className="mb-4 rounded-lg border bg-white p-3 shadow-sm"
     >
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-        {/* Sino + contador */}
+        {/* Sino + contadores */}
         <div className="flex items-center gap-2 min-w-0">
           <span className="relative inline-flex" aria-hidden="true">
             <Bell
-              className={`w-5 h-5 ${pulse ? 'text-[#E63239] motion-safe:animate-pulse' : 'text-slate-400'}`}
+              className={`w-5 h-5 ${unreadPulse ? 'text-[#E63239] motion-safe:animate-pulse' : 'text-slate-400'}`}
             />
           </span>
           <div className="min-w-0">
             <p className="text-sm font-semibold text-slate-900 leading-tight">
-              {awaitingCount > 0
-                ? `${awaitingCount} pedido(s) aguardando confirmação`
-                : 'Nenhum pedido aguardando'}
+              {unreadIds.length > 0
+                ? `${unreadIds.length} pedido(s) não lido(s)`
+                : 'Nenhum pedido não lido'}
             </p>
             <p
               className={`text-[10px] leading-tight ${conn.tone}`}
@@ -89,6 +84,17 @@ export function MerchantNotificationBar({ storeId, hideQueueLink = false }: Prop
         </div>
 
         <div className="flex-1" />
+
+        {/* Contador de aguardando confirmação (estado do pedido — distinto de não lido) */}
+        <Badge
+          variant="outline"
+          className={`text-[10px] ${
+            awaitingIds.length > 0 ? 'bg-amber-50 text-amber-800' : 'bg-slate-50 text-slate-500'
+          }`}
+        >
+          <Inbox className="w-3 h-3 mr-1" aria-hidden="true" />
+          {awaitingIds.length} aguardando confirmação
+        </Badge>
 
         {/* Botão de som (preferência persistida em localStorage) */}
         <Button
@@ -126,7 +132,7 @@ export function MerchantNotificationBar({ storeId, hideQueueLink = false }: Prop
         {!hideQueueLink && (
           <Button asChild size="sm" className="bg-[#1754AE] hover:bg-[#12428C] text-white text-xs">
             <Link to="/painel-lojista/pedidos">
-              Ver fila{awaitingCount > 0 ? ` (${awaitingCount})` : ''}
+              Ver fila{awaitingIds.length > 0 ? ` (${awaitingIds.length})` : ''}
             </Link>
           </Button>
         )}
@@ -135,7 +141,7 @@ export function MerchantNotificationBar({ storeId, hideQueueLink = false }: Prop
       {/* Lista compacta de não lidos (destaque visual) */}
       {unreadIds.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-800">
+          <Badge variant="outline" className="text-[10px] bg-red-50 text-[#E63239]">
             Não lidos: {unreadIds.length}
           </Badge>
           <Button variant="ghost" size="sm" className="h-6 text-[10px] px-2" onClick={markAllSeen}>

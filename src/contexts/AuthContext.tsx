@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { UserProfile, UserRole } from '@/types'
+import { resetNotifications } from '@/hooks/merchantNotificationsStore'
 
 interface AuthContextType {
   user: UserProfile | null
@@ -110,6 +111,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 
   const logout = () => {
+    // Central de Notificações: encerra a instância da sessão ANTES de limpar o
+    // authStore (unsubscribe realtime + fila + dedupe + sons não vazam para o
+    // próximo login, mesmo que seja de outra loja).
+    resetNotifications()
     pb.authStore.clear()
     setUser(null)
     setToken(null)

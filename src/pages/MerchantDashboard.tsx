@@ -32,6 +32,7 @@ import { CSVImportModal } from '@/components/merchant/CSVImportModal'
 import { DuesMerchantPanel } from '@/components/merchant/DuesMerchantPanel'
 import { StoreSettingsCenter } from '@/components/merchant/StoreSettingsCenter'
 import MerchantNotificationBar from '@/components/merchant/MerchantNotificationBar'
+import { useMerchantNotifications } from '@/hooks/useMerchantNotifications'
 import pb from '@/lib/pocketbase/client'
 import {
   Dialog,
@@ -108,6 +109,12 @@ export const MerchantDashboard: React.FC = () => {
   const [csvImportOpen, setCsvImportOpen] = useState(false)
   const [deleting, setDeleting] = useState<Product | null>(null)
   const [view, setView] = useState<'catalogo' | 'configuracoes'>('catalogo')
+
+  // Central de Notificações: consome o store SINGLETON (a MESMA instância da
+  // fila de pedidos — nunca uma segunda conexão realtime). O teardown
+  // explícito garante limpeza no desmonte do painel.
+  const notifications = useMerchantNotifications(user?.store_id, true)
+  useEffect(() => () => notifications.teardown(), [notifications.teardown])
 
   useEffect(() => {
     if (!user?.store_id) return
@@ -402,7 +409,7 @@ export const MerchantDashboard: React.FC = () => {
   return (
     <div className="container mx-auto px-4 py-6 pb-24 md:pb-6">
       {/* Central de Notificações (tempo real, som, contador de pedidos) */}
-      {store && <MerchantNotificationBar storeId={store.id} />}
+      {store && <MerchantNotificationBar storeId={store.id} hideQueueLink />}
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-6">
         <div>
