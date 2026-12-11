@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { ExternalLink, Landmark, ShieldAlert, Store as StoreIcon } from 'lucide-react'
+import { ExternalLink, Info, Landmark, ShieldAlert, Store as StoreIcon } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'

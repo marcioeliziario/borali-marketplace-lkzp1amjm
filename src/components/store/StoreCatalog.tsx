@@ -1,7 +1,9 @@
 import React, { useMemo } from 'react'
-import { Search, SlidersHorizontal, Percent, AlertCircle, X, Plus, Minus } from 'lucide-react'
+import { Search, SlidersHorizontal, Percent, Sparkles, X, Plus, Minus } from 'lucide-react'
 import { Product, StoreCategory } from '@/types'
 import { getPromoInfo, isPromoActive, formatBRL, getUnitLabel } from '@/lib/catalog'
+import { hideDemoProducts } from '@/lib/demo'
+import { EmptyState } from '@/components/common/EmptyState'
 import {
   filterAndSortProducts,
   defaultCatalogFilters,
@@ -56,7 +58,12 @@ export const StoreCatalog: React.FC<Props> = ({
   onQuickAdd,
   quantityInCart,
 }) => {
-  const result = useMemo(() => filterAndSortProducts(products, filters), [products, filters])
+  // Registros demonstrativos ([DEMO]) ficam ocultos da vitrine pública
+  const visibleProducts = useMemo(() => hideDemoProducts(products), [products])
+  const result = useMemo(
+    () => filterAndSortProducts(visibleProducts, filters),
+    [visibleProducts, filters],
+  )
   const patch = (p: Partial<CatalogFilters>) => onFiltersChange({ ...filters, ...p })
   const hasActiveFilters =
     !!filters.search ||
@@ -231,24 +238,33 @@ export const StoreCatalog: React.FC<Props> = ({
 
       {/* GRID DE PRODUTOS */}
       {result.products.length === 0 ? (
-        <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center space-y-3">
-          <AlertCircle className="w-10 h-10 text-slate-300 mx-auto" />
-          <p className="text-sm font-medium text-slate-700">
-            {products.length === 0
-              ? 'Nenhum produto cadastrado nesta loja ainda.'
-              : 'Nenhum produto encontrado com os filtros atuais.'}
-          </p>
-          {hasActiveFilters && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => onFiltersChange({ ...defaultCatalogFilters })}
-              className="text-xs"
-            >
-              Limpar filtros
-            </Button>
-          )}
-        </div>
+        <EmptyState
+          icon={<Sparkles className="w-6 h-6" aria-hidden="true" />}
+          title={
+            visibleProducts.length === 0
+              ? 'O catálogo desta loja está sendo preparado'
+              : hasActiveFilters
+                ? 'Nenhum produto encontrado com os filtros atuais'
+                : 'Nenhum produto por aqui'
+          }
+          description={
+            visibleProducts.length === 0
+              ? 'Novos produtos chegam em breve. Volte mais tarde para conferir!'
+              : 'Tente ajustar a busca ou remover algum filtro para ver mais produtos.'
+          }
+          action={
+            hasActiveFilters ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onFiltersChange({ ...defaultCatalogFilters })}
+                className="text-xs"
+              >
+                Limpar filtros
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
           {result.products.map((product) => (
@@ -288,14 +304,6 @@ const ProductCard: React.FC<CardProps> = ({ product, onOpen, onQuickAdd, qtyInCa
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              {product.is_demo && (
-                <Badge
-                  variant="outline"
-                  className="text-[10px] bg-red-50 text-red-700 border-red-300 font-bold"
-                >
-                  DEMO
-                </Badge>
-              )}
               {promoActive && (
                 <Badge className="bg-[#E63239] text-white text-[10px] font-bold">
                   -{promoInfo.discountPct}%

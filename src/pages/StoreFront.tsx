@@ -12,8 +12,10 @@ import type { Product, Store, StoreCategory } from '@/types'
 import { getEffectivePrice, formatBRL, parseJSON } from '@/lib/catalog'
 import type { CatalogFilters } from '@/lib/publicCatalog'
 import { defaultCatalogFilters } from '@/lib/publicCatalog'
+import { hideDemoProducts } from '@/lib/demo'
 import { StoreCatalog } from '@/components/store/StoreCatalog'
 import { ProductDetailModal } from '@/components/store/ProductDetailModal'
+import { EmptyState } from '@/components/common/EmptyState'
 
 export const StoreFront: React.FC = () => {
   const { citySlug, storeSlug } = useParams<{ citySlug: string; storeSlug: string }>()
@@ -45,7 +47,7 @@ export const StoreFront: React.FC = () => {
             getStoreCategories(data.id),
           ])
           if (cancelled) return
-          setProducts(prods)
+          setProducts(hideDemoProducts(prods))
           setStoreCategories(cats)
         }
       } catch (e) {
@@ -149,107 +151,126 @@ export const StoreFront: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-6 pb-28 md:pb-10 space-y-6">
-      {/* Cabeçalho da loja */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="h-28 bg-gradient-to-r from-[#1754AE] to-[#12428C] relative">
-          <button
-            onClick={() => navigate(-1)}
-            className="absolute top-3 left-3 w-8 h-8 rounded-full bg-white/90 flex items-center justify-center text-[#1754AE] hover:bg-white transition"
-            aria-label="Voltar"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="px-4 sm:px-6 pb-5 -mt-8 relative">
-          <div className="flex flex-col sm:flex-row sm:items-end gap-4">
-            <div className="w-20 h-20 rounded-2xl bg-white border-4 border-white shadow-md flex items-center justify-center text-3xl font-extrabold text-[#1754AE] flex-shrink-0">
-              {store.name?.charAt(0) || 'L'}
+      {/* Loja marcada como demonstrativa não entra na vitrine: página de estado vazio */}
+      {isDemoStore(store) ? (
+        <EmptyState
+          icon={<SearchIcon className="w-6 h-6" aria-hidden="true" />}
+          title="Estabelecimento não disponível"
+          description="Este espaço ainda não está aberto ao público. Explore outros estabelecimentos do marketplace ou volte mais tarde."
+          action={
+            <Button
+              onClick={() => navigate(`/${selectedCity?.slug || citySlug || 'obidos'}`)}
+              className="bg-[#1754AE] hover:bg-[#12428C]"
+            >
+              Voltar ao início
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          {/* Cabeçalho da loja */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="h-28 bg-gradient-to-r from-[#1754AE] to-[#12428C] relative">
+              <button
+                onClick={() => navigate(-1)}
+                className="absolute top-3 left-3 w-8 h-8 rounded-full bg-white/90 flex items-center justify-center text-[#1754AE] hover:bg-white transition"
+                aria-label="Voltar"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
             </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl font-extrabold text-[#172033] leading-tight">
-                  {store.name}
-                </h1>
-                <Badge
-                  className={
-                    storeOpenNow
-                      ? 'bg-green-100 text-green-700 text-[10px] font-bold'
-                      : 'bg-slate-100 text-slate-500 text-[10px] font-bold'
-                  }
-                >
-                  {storeOpenNow ? 'Aberto agora' : 'Fechado'}
-                </Badge>
-                {store.is_demo && (
-                  <Badge
-                    variant="outline"
-                    className="text-[10px] bg-red-50 text-red-700 border-red-300 font-bold"
-                  >
-                    DEMO
-                  </Badge>
-                )}
-              </div>
-              {store.description && (
-                <p className="text-xs text-slate-500 mt-1 line-clamp-2">{store.description}</p>
-              )}
-              <div className="flex flex-wrap items-center gap-3 mt-2 text-[11px] text-slate-500">
-                {(store.address_street || store.address_neighborhood) && (
-                  <span className="flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5" />
-                    {[store.address_street, store.address_number, store.address_neighborhood]
-                      .filter(Boolean)
-                      .join(', ')}
-                  </span>
-                )}
-                {(store.phone || store.whatsapp) && (
-                  <span className="flex items-center gap-1">
-                    <Phone className="w-3.5 h-3.5" />
-                    {store.whatsapp || store.phone}
-                  </span>
-                )}
-                <span className="flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  {storeOpenNow ? 'Aberto agora' : 'Fechado no momento'}
-                </span>
+            <div className="px-4 sm:px-6 pb-5 -mt-8 relative">
+              <div className="flex flex-col sm:flex-row sm:items-end gap-4">
+                <div className="w-20 h-20 rounded-2xl bg-white border-4 border-white shadow-md flex items-center justify-center text-3xl font-extrabold text-[#1754AE] flex-shrink-0">
+                  {store.name?.charAt(0) || 'L'}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h1 className="text-xl font-extrabold text-[#172033] leading-tight">
+                      {store.name}
+                    </h1>
+                    <Badge
+                      className={
+                        storeOpenNow
+                          ? 'bg-green-100 text-green-700 text-[10px] font-bold'
+                          : 'bg-slate-100 text-slate-500 text-[10px] font-bold'
+                      }
+                    >
+                      {storeOpenNow ? 'Aberto agora' : 'Fechado'}
+                    </Badge>
+                    {store.is_demo && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] bg-red-50 text-red-700 border-red-300 font-bold"
+                      >
+                        DEMO
+                      </Badge>
+                    )}
+                  </div>
+                  {store.description && (
+                    <p className="text-xs text-slate-500 mt-1 line-clamp-2">{store.description}</p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-3 mt-2 text-[11px] text-slate-500">
+                    {(store.address_street || store.address_neighborhood) && (
+                      <span className="flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5" />
+                        {[store.address_street, store.address_number, store.address_neighborhood]
+                          .filter(Boolean)
+                          .join(', ')}
+                      </span>
+                    )}
+                    {(store.phone || store.whatsapp) && (
+                      <span className="flex items-center gap-1">
+                        <Phone className="w-3.5 h-3.5" />
+                        {store.whatsapp || store.phone}
+                      </span>
+                    )}
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" />
+                      {storeOpenNow ? 'Aberto agora' : 'Fechado no momento'}
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* Catálogo: busca, filtros, ofertas e grid */}
-      <StoreCatalog
-        products={products}
-        storeCategories={storeCategories}
-        filters={filters}
-        onFiltersChange={setFilters}
-        onOpenProduct={handleOpenProduct}
-        onQuickAdd={handleQuickAdd}
-        quantityInCart={quantityInCart}
-      />
+          {/* Catálogo: busca, filtros, ofertas e grid */}
+          <StoreCatalog
+            products={products}
+            storeCategories={storeCategories}
+            filters={filters}
+            onFiltersChange={setFilters}
+            onOpenProduct={handleOpenProduct}
+            onQuickAdd={handleQuickAdd}
+            quantityInCart={quantityInCart}
+          />
 
-      {/* Modal de detalhes do produto */}
-      <ProductDetailModal
-        product={selectedProduct}
-        store={store}
-        open={detailOpen}
-        onOpenChange={setDetailOpen}
-      />
+          {/* Modal de detalhes do produto */}
+          <ProductDetailModal
+            product={selectedProduct}
+            store={store}
+            open={detailOpen}
+            onOpenChange={setDetailOpen}
+          />
 
-      {/* Barra flutuante do carrinho (mobile) */}
-      {totalCount > 0 && (
-        <div className="md:hidden fixed bottom-16 left-0 right-0 z-40 px-4">
-          <button
-            onClick={() => navigate('/carrinho')}
-            className="w-full bg-[#1754AE] hover:bg-[#12428C] text-white rounded-2xl shadow-lg px-4 py-3 flex items-center justify-between transition"
-            aria-label="Abrir carrinho"
-          >
-            <span className="flex items-center gap-2 text-xs font-bold">
-              <ShoppingCart className="w-4 h-4" />
-              {totalCount} {totalCount === 1 ? 'item' : 'itens'}
-            </span>
-            <span className="text-sm font-extrabold">{formatBRL(totalAmount)}</span>
-          </button>
-        </div>
+          {/* Barra flutuante do carrinho (mobile) */}
+          {totalCount > 0 && (
+            <div className="md:hidden fixed bottom-16 left-0 right-0 z-40 px-4">
+              <button
+                onClick={() => navigate('/carrinho')}
+                className="w-full bg-[#1754AE] hover:bg-[#12428C] text-white rounded-2xl shadow-lg px-4 py-3 flex items-center justify-between transition"
+                aria-label="Abrir carrinho"
+              >
+                <span className="flex items-center gap-2 text-xs font-bold">
+                  <ShoppingCart className="w-4 h-4" />
+                  {totalCount} {totalCount === 1 ? 'item' : 'itens'}
+                </span>
+                <span className="text-sm font-extrabold">{formatBRL(totalAmount)}</span>
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   )
