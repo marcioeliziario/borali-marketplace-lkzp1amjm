@@ -27,7 +27,10 @@ async function firstByFilter(adminToken, collection, filter) {
 async function create(adminToken, collection, body) {
   const res = await admin('POST', '/api/collections/' + collection + '/records', adminToken, body)
   if (res.status !== 200 && res.status !== 201) {
-    throw new Error('criar ' + collection + ' falhou (' + res.status + '): ' + res.error)
+    throw new Error(
+      'criar ' + collection + ' falhou (' + res.status + '): ' +
+        res.error + ' ' + JSON.stringify(res.data),
+    )
   }
   return res.data
 }
@@ -121,9 +124,22 @@ async function setup(adminToken, tag) {
   // cidade + categoria sintéticas (idempotente: reusa se existir)
   const tagName = 'HMLG-EXT-' + tag
   let city = await firstByFilter(adminToken, 'cities', "name = '" + tagName + "'")
-  if (!city) city = await create(adminToken, 'cities', { name: tagName, state: 'PA' })
+  if (!city)
+    city = await create(adminToken, 'cities', {
+      name: tagName,
+      state: 'PA',
+      slug: slug('cidade'),
+      is_active: true,
+      is_pilot: false,
+      status: 'active',
+    })
   let category = await firstByFilter(adminToken, 'categories', "name = '" + tagName + "'")
-  if (!category) category = await create(adminToken, 'categories', { name: tagName })
+  if (!category)
+    category = await create(adminToken, 'categories', {
+      name: tagName,
+      slug: slug('categoria'),
+      is_active: true,
+    })
 
   // usuários: cliente 1, cliente 2, lojista
   const password = 'Hmlg' + suffix + '!23'
@@ -161,7 +177,7 @@ async function setup(adminToken, tag) {
     description: 'Loja sintética da suíte externa de homologação',
     status: 'approved',
     is_active: true,
-    delivery_type: 'delivery',
+    delivery_type: 'fixed',
     delivery_fee: 7.5,
     min_order_value: 0,
     accepts_pix: true,
@@ -169,6 +185,21 @@ async function setup(adminToken, tag) {
     accepts_card_on_delivery: true,
     accepts_card_online: false,
   })
+
+  // A relação comercial também precisa estar no perfil do lojista. O
+  // PocketBase não deriva users.store_id de stores.owner_id, e as regras de
+  // isolamento usam o store_id presente no token autenticado.
+  const merchantWithStore = await admin(
+    'PATCH',
+    '/api/collections/users/records/' + merchant.id,
+    adminToken,
+    { store_id: store.id },
+  )
+  if (merchantWithStore.status !== 200) {
+    throw new Error(
+      'associar lojista à loja falhou (' + merchantWithStore.status + '): ' + merchantWithStore.error,
+    )
+  }
 
   // store_settings exigidos pelo hook orders.pb.js
   const settings = await create(adminToken, 'store_settings', {
@@ -249,7 +280,7 @@ async function setup(adminToken, tag) {
     category,
     customer1,
     customer2,
-    merchant,
+    merchant: merchantWithStore.data,
     store,
     settings,
     products,
