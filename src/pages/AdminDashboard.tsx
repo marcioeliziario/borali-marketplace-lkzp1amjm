@@ -50,6 +50,7 @@ import {
 import { AdminOrdersPanel } from '@/components/admin/AdminOrdersPanel'
 import { AdminHealthPanel } from '@/components/admin/AdminHealthPanel'
 import { AdminReportsPanel } from '@/components/admin/AdminReportsPanel'
+import { AdminReportsExtended } from '@/components/admin/AdminReportsExtended'
 import { StoreApplicationsAdminPanel } from '@/components/admin/StoreApplicationsAdminPanel'
 import { getAllDues, type MerchantDues } from '@/services/dues'
 import { AdminCustomersPlaceholder } from '@/components/admin/AdminCustomersPlaceholder'
@@ -75,7 +76,7 @@ import {
   getAuditLogs,
   logAudit,
 } from '@/services/adminApi'
-import type { City, Store, Category, Order, AuditLog } from '@/types'
+import type { City, Store, Category, Order, AuditLog, StoreCategory } from '@/types'
 import { formatBRL } from '@/lib/catalog'
 
 type AdminModuleId =
@@ -390,7 +391,18 @@ export const AdminDashboard: React.FC = () => {
       case 'solicitacoes':
         return <StoreApplicationsAdminPanel />
       case 'reports':
-        return <AdminReportsPanel orders={orders} stores={stores} cities={cities} dues={dues} />
+        return (
+          <div className="space-y-6">
+            <AdminReportsPanel orders={orders} stores={stores} cities={cities} dues={dues} />
+            <AdminReportsExtended
+              orders={orders}
+              stores={stores}
+              cities={cities}
+              categories={categories as unknown as StoreCategory[]}
+              dues={dues}
+            />
+          </div>
+        )
       case 'central-catalog':
         return <AdminCentralCatalogPlaceholder />
       case 'categories':
