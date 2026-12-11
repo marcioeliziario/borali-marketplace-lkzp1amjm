@@ -6,9 +6,8 @@ import {
   Bike,
   Star,
   ChevronRight,
-  Info,
-  ShieldCheck,
   Percent,
+  ShieldCheck,
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react'
@@ -98,32 +97,6 @@ export const MarketplaceHome: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#F5F7FA]">
-      {/* BANNER DE AVISO: Versão 0.1 e Dados Demonstrativos */}
-      <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-2 text-xs text-amber-900">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Info className="w-4 h-4 text-amber-600 flex-shrink-0" />
-            <span>
-              <strong>BORALI v0.2 (Piloto Óbidos/PA):</strong> Os estabelecimentos e produtos
-              exibidos possuem marcação{' '}
-              <Badge
-                variant="outline"
-                className="text-[10px] bg-red-50 text-red-700 border-red-300 font-bold ml-1 py-0 h-4"
-              >
-                DEMO
-              </Badge>{' '}
-              para validação de estrutura conforme especificação.
-            </span>
-          </div>
-          <Link
-            to="/roadmap"
-            className="text-amber-800 underline font-medium hover:text-amber-950 flex-shrink-0 hidden sm:inline"
-          >
-            Ver Roadmap
-          </Link>
-        </div>
-      </div>
-
       {/* BANNER PRINCIPAL REGIONAL (capa oficial da cidade + busca) */}
       <CityBanner
         cityName={currentCityName}
@@ -213,12 +186,12 @@ export const MarketplaceHome: React.FC = () => {
           </Link>
         </div>
 
-        {/* BANNERS PROMOCIONAIS DO PILOTO */}
+        {/* BANNERS PROMOCIONAIS EM DESTAQUE */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-gradient-to-r from-blue-700 to-[#1754AE] text-white p-6 rounded-2xl shadow-sm relative overflow-hidden flex flex-col justify-between">
             <div className="relative z-10 space-y-2">
               <span className="bg-[#E63239] text-white text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full inline-block">
-                Piloto Óbidos
+                Destaque
               </span>
               <h3 className="text-xl font-bold">Distribuidora Barbosa</h3>
               <p className="text-xs text-blue-100 max-w-sm">
@@ -241,7 +214,7 @@ export const MarketplaceHome: React.FC = () => {
           <div className="bg-gradient-to-r from-emerald-700 to-teal-800 text-white p-6 rounded-2xl shadow-sm relative overflow-hidden flex flex-col justify-between">
             <div className="relative z-10 space-y-2">
               <span className="bg-white/20 text-white text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full inline-block">
-                Piloto Óbidos
+                Destaque
               </span>
               <h3 className="text-xl font-bold">Mercadinho de Bairro</h3>
               <p className="text-xs text-emerald-100 max-w-sm">
@@ -323,12 +296,6 @@ export const MarketplaceHome: React.FC = () => {
                       </span>
                     )}
 
-                    {store.is_demo && (
-                      <span className="absolute top-3 right-3 bg-red-100 text-[#E63239] border border-red-200 text-[10px] font-extrabold px-2 py-0.5 rounded-full z-10">
-                        PILOTO DEMO
-                      </span>
-                    )}
-
                     <div className="w-16 h-16 rounded-2xl bg-white shadow-md flex items-center justify-center border border-slate-100 text-[#1754AE] group-hover:scale-105 transition-transform duration-200">
                       <StoreIcon className="w-8 h-8" />
                     </div>
@@ -377,7 +344,7 @@ export const MarketplaceHome: React.FC = () => {
           )}
         </div>
 
-        {/* OFERTAS E PRODUTOS POPULARES (Com tag DEMO explícita) */}
+        {/* OFERTAS E PRODUTOS POPULARES */}
         {promoProducts.length > 0 && (
           <div>
             <div className="flex items-center justify-between mb-4">
@@ -388,7 +355,7 @@ export const MarketplaceHome: React.FC = () => {
                 <div>
                   <h2 className="text-xl font-bold text-[#172033]">Ofertas em Óbidos</h2>
                   <p className="text-xs text-slate-500">
-                    Preços especiais nos estabelecimentos piloto
+                    Preços especiais dos estabelecimentos locais
                   </p>
                 </div>
               </div>
@@ -405,7 +372,7 @@ export const MarketplaceHome: React.FC = () => {
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[9px] bg-red-100 text-[#E63239] font-bold px-1.5 py-0.5 rounded">
-                          DEMO
+                          Oferta
                         </span>
                         <span className="text-[10px] text-slate-400">
                           {prod.unit ? `por ${prod.unit}` : ''}

@@ -4,13 +4,14 @@ import { Toaster } from '@/components/ui/toaster'
 import { Toaster as Sonner } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import Layout from './components/Layout'
+import { AdminShell } from './components/admin/AdminShell'
 import MarketplaceHome from './pages/MarketplaceHome'
 import StoreFront from './pages/StoreFront'
 import Login from './pages/Login'
 import { MerchantDashboard } from './pages/MerchantDashboard'
 import { MerchantOrdersPage } from './pages/MerchantOrdersPage'
 import AdminDashboard from './pages/AdminDashboard'
-import RoadmapPage from './pages/RoadmapPage'
+
 import CartPage from './pages/CartPage'
 import ProfilePage from './pages/ProfilePage'
 import NotFound from './pages/NotFound'
@@ -22,13 +23,9 @@ import { PasswordPage } from './pages/PasswordPage'
 import { AuthProvider } from './contexts/AuthContext'
 import { CityProvider } from './contexts/CityContext'
 import { CartProvider } from './contexts/CartContext'
-import { CONSOLIDACAO_V0_0_45 } from './version-consolidacao'
 import CheckoutPage from './pages/CheckoutPage'
 import { SellOnBoraliPage } from './pages/SellOnBoraliPage'
 import { StoreApplyPage } from './pages/StoreApplyPage'
-
-// Marcador da rodada de recuperação/consolidação v0.0.45 (sem efeito em runtime).
-void CONSOLIDACAO_V0_0_45
 
 const App = () => (
   <BrowserRouter>
@@ -74,15 +71,22 @@ const App = () => (
                 {/* Painéis Protegidos */}
                 <Route path="/painel-lojista" element={<MerchantDashboard />} />
                 <Route path="/painel-lojista/pedidos" element={<MerchantOrdersPage />} />
-                <Route path="/admin" element={<AdminDashboard />} />
-
-                {/* Documentação de Roadmap do Projeto (v0.1 a v1.0) */}
-                <Route path="/roadmap" element={<RoadmapPage />} />
 
                 {/* Venda no Borali — cadastro de novos estabelecimentos (mock) */}
                 <Route path="/venda-no-borali" element={<SellOnBoraliPage />} />
                 <Route path="/venda-no-borali/solicitar" element={<StoreApplyPage />} />
               </Route>
+
+              {/* Central administrativa — FORA do Layout do marketplace */}
+              <Route
+                path="/admin"
+                element={
+                  <AdminShell>
+                    <AdminDashboard />
+                  </AdminShell>
+                }
+              />
+
               <Route path="*" element={<NotFound />} />
             </Routes>
           </TooltipProvider>

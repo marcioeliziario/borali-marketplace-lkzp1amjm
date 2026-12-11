@@ -1,511 +1,975 @@
-import React, { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useMemo, useState } from 'react'
 import {
-  ShieldCheck,
-  Building,
-  Store,
-  Layers,
+  LayoutDashboard,
+  Store as StoreIcon,
   Users,
-  FileText,
-  Plus,
-  CheckCircle2,
-  XCircle,
-  AlertTriangle,
-  MapPin,
-  Clock,
-  Sparkles,
+  ShoppingBag,
   Wallet,
-  ClipboardList,
+  Package,
+  Tags,
+  MapPin,
+  Megaphone,
+  MessageSquare,
+  ShieldAlert,
+  ScrollText,
+  Settings,
+  Activity,
+  Menu,
+  Search,
+  Download,
+  CheckCircle2,
+  PauseCircle,
+  Building2,
+  Tag,
 } from 'lucide-react'
-import { DuesAdminPanel } from '@/components/admin/DuesAdminPanel'
-import { StoreApplicationsAdminPanel } from '@/components/admin/StoreApplicationsAdminPanel'
-import { useAuth } from '@/contexts/AuthContext'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent } from '@/components/ui/card'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { EmptyState } from '@/components/common/EmptyState'
+import { PAGE_SIZE, StatusBadge, Pagination, demoBadge } from '@/components/admin/AdminShared'
+import { AdminMetricCard } from '@/components/admin/AdminMetricCard'
+import { DuesAdminPanel } from '@/components/admin/DuesAdminPanel'
+
+import { AdminOrdersPanel } from '@/components/admin/AdminOrdersPanel'
+import { AdminHealthPanel } from '@/components/admin/AdminHealthPanel'
+import { AdminCustomersPlaceholder } from '@/components/admin/AdminCustomersPlaceholder'
+import {
+  AdminCentralCatalogPlaceholder,
+  AdminMarketingPlaceholder,
+  AdminSupportPlaceholder,
+  AdminAdminsPlaceholder,
+  AdminSettingsPlaceholder,
+} from '@/components/admin/AdminPendingModules'
+import { useToast } from '@/hooks/use-toast'
+import { cn } from '@/lib/utils'
+import pb from '@/lib/pocketbase/client'
+import {
+  getCities,
   getAllCitiesAdmin,
   getAllStoresAdmin,
-  getAllCategoriesAdmin,
+  getCategories,
+  getAllOrdersAdmin,
+  getAllDuesAuditInfo,
+  approveStore,
+  suspendStore,
   getAuditLogs,
-  updateStore,
   logAudit,
-} from '@/services/api'
-import { City, Store as StoreType, Category, AuditLog } from '@/types'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useToast } from '@/hooks/use-toast'
-import pb from '@/lib/pocketbase/client'
+} from '@/services/adminApi'
+import type { City, Store, Category, Order, AuditLog } from '@/types'
+import { formatBRL } from '@/lib/catalog'
+
+type AdminModuleId =
+  | 'overview'
+  | 'stores'
+  | 'customers'
+  | 'orders'
+  | 'finance'
+  | 'central-catalog'
+  | 'categories'
+  | 'cities'
+  | 'marketing'
+  | 'support'
+  | 'admins'
+  | 'audit'
+  | 'settings'
+  | 'health'
+
+interface AdminModule {
+  id: AdminModuleId
+  label: string
+  icon: React.ElementType
+  group: 'Gestão' | 'Operação' | 'Plataforma'
+  badge?: string
+}
+
+const MODULES: AdminModule[] = [
+  { id: 'overview', label: 'Visão geral', icon: LayoutDashboard, group: 'Gestão' },
+  { id: 'stores', label: 'Estabelecimentos', icon: StoreIcon, group: 'Gestão' },
+  { id: 'customers', label: 'Clientes', icon: Users, group: 'Gestão' },
+  { id: 'orders', label: 'Pedidos', icon: ShoppingBag, group: 'Gestão' },
+  { id: 'finance', label: 'Financeiro e mensalidades', icon: Wallet, group: 'Gestão' },
+  { id: 'central-catalog', label: 'Catálogo central', icon: Package, group: 'Operação' },
+  { id: 'categories', label: 'Categorias', icon: Tags, group: 'Operação' },
+  { id: 'cities', label: 'Cidades', icon: MapPin, group: 'Operação' },
+  { id: 'marketing', label: 'Marketing e banners', icon: Megaphone, group: 'Operação' },
+  { id: 'support', label: 'Atendimento', icon: MessageSquare, group: 'Operação' },
+  { id: 'admins', label: 'Administradores', icon: ShieldAlert, group: 'Plataforma' },
+  { id: 'audit', label: 'Auditoria', icon: ScrollText, group: 'Plataforma' },
+  { id: 'settings', label: 'Configurações', icon: Settings, group: 'Plataforma' },
+  { id: 'health', label: 'Saúde operacional', icon: Activity, group: 'Plataforma' },
+]
 
 export const AdminDashboard: React.FC = () => {
-  const { user, isAdmin } = useAuth()
-  const navigate = useNavigate()
   const { toast } = useToast()
+  const [activeModule, setActiveModule] = useState<AdminModuleId>('overview')
+  const [sidebarOpen, setSidebarOpen] = useState(false)
 
+  // Dados reais
   const [cities, setCities] = useState<City[]>([])
-  const [stores, setStores] = useState<StoreType[]>([])
+  const [stores, setStores] = useState<Store[]>([])
   const [categories, setCategories] = useState<Category[]>([])
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const [orders, setOrders] = useState<Order[]>([])
+  const [duesSummary, setDuesSummary] = useState<{
+    total: number
+    pending: number
+    paid: number
+    overdue: number
+    cancelled: number
+    postponed: number
+  } | null>(null)
+  const [auditRows, setAuditRows] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+  const [backendOnline, setBackendOnline] = useState<boolean | null>(null)
+  const [backendLatencyMs, setBackendLatencyMs] = useState<number | null>(null)
 
-  useEffect(() => {
-    if (!isAdmin) {
-      navigate('/login')
-      return
-    }
+  // Filtros — estabelecimentos
+  const [storeQuery, setStoreQuery] = useState('')
+  const [storeStatusFilter, setStoreStatusFilter] = useState('all')
+  const [storePage, setStorePage] = useState(1)
 
-    async function loadAdminData() {
-      setIsLoading(true)
-      const [c, s, cat, logs] = await Promise.all([
+  // Filtros — auditoria
+  const [auditQuery, setAuditQuery] = useState('')
+  const [auditActionFilter, setAuditActionFilter] = useState('all')
+  const [auditRoleFilter, setAuditRoleFilter] = useState('all')
+  const [auditPage, setAuditPage] = useState(1)
+
+  const loadCore = React.useCallback(async () => {
+    setLoading(true)
+    try {
+      const [allCities, catRows, orderRows, allStores, auditLogs] = await Promise.all([
         getAllCitiesAdmin(),
+        getCategories(),
+        getAllOrdersAdmin(),
         getAllStoresAdmin(),
-        getAllCategoriesAdmin(),
         getAuditLogs(),
       ])
-
-      setCities(c)
-      setStores(s)
-      setCategories(cat)
-      setAuditLogs(logs)
-      setIsLoading(false)
-    }
-
-    loadAdminData()
-  }, [isAdmin, navigate])
-
-  // Aprovar ou suspender estabelecimento
-  const handleToggleStoreStatus = async (store: StoreType, newStatus: 'approved' | 'suspended') => {
-    try {
-      const updated = await updateStore(store.id, {
-        status: newStatus,
-        is_active: newStatus === 'approved',
-      })
-      setStores((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
-      logAudit(`store.${newStatus}`, 'stores', store.id, { store_name: store.name })
-      toast({
-        title: `Estabelecimento ${newStatus === 'approved' ? 'aprovado' : 'suspenso'}!`,
-        description: `${store.name} foi atualizado com sucesso.`,
-      })
+      setCities(allCities)
+      setCategories(catRows)
+      setOrders(orderRows)
+      setStores(allStores)
+      setAuditRows(auditLogs)
     } catch (err: any) {
       toast({
         variant: 'destructive',
-        title: 'Erro ao alterar status',
+        title: 'Erro ao carregar dados da plataforma',
         description: err?.message,
       })
+    } finally {
+      setLoading(false)
+    }
+  }, [toast])
+
+  React.useEffect(() => {
+    loadCore()
+    getAllDuesAuditInfo()
+      .then(setDuesSummary)
+      .catch(() => setDuesSummary(null))
+    getBackendPing()
+  }, [loadCore])
+
+  async function getBackendPing() {
+    setBackendOnline(null)
+    const started = performance.now()
+    try {
+      await pb.collection('cities').getList(1, 1)
+      setBackendLatencyMs(Math.round(performance.now() - started))
+      setBackendOnline(true)
+    } catch {
+      setBackendLatencyMs(null)
+      setBackendOnline(false)
     }
   }
 
-  if (isLoading) {
+  /** Última execução REAL do ciclo diário de mensalidades (audit_log). */
+  const lastDuesCronLog = useMemo(() => {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F5F7FA]">
-        <div className="text-center space-y-2">
-          <div className="w-10 h-10 border-4 border-[#1754AE] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs text-slate-500">Carregando painel administrativo...</p>
+      auditRows.find(
+        (r) => r.action === 'dues.cycle' || r.action === 'dues_cycle' || r.action === 'cron.dues',
+      ) ?? null
+    )
+  }, [auditRows])
+
+  const refreshStores = React.useCallback(async () => {
+    await loadCore()
+  }, [loadCore])
+
+  const handleApprove = async (store: Store) => {
+    try {
+      await approveStore(store.id)
+      logAudit('store.approve', 'stores', store.id, { name: store.name })
+      toast({ title: 'Estabelecimento aprovado', description: store.name })
+      await refreshStores()
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Erro ao aprovar', description: err?.message })
+    }
+  }
+
+  const handleSuspend = async (store: Store) => {
+    try {
+      await suspendStore(store.id)
+      logAudit('store.suspend', 'stores', store.id, { name: store.name })
+      toast({ title: 'Estabelecimento suspenso', description: store.name })
+      await refreshStores()
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Erro ao suspender', description: err?.message })
+    }
+  }
+
+  // ---- Estabelecimentos: filtro + paginação + CSV ----
+  const filteredStores = useMemo(() => {
+    const q = storeQuery.trim().toLowerCase()
+    return stores.filter((s) => {
+      if (storeStatusFilter !== 'all' && s.status !== storeStatusFilter) return false
+      if (!q) return true
+      return (
+        s.name?.toLowerCase().includes(q) ||
+        s.description?.toLowerCase().includes(q) ||
+        s.expand?.city_id?.name?.toLowerCase().includes(q)
+      )
+    })
+  }, [stores, storeQuery, storeStatusFilter])
+
+  const storePages = Math.max(1, Math.ceil(filteredStores.length / PAGE_SIZE))
+  const safeStorePage = Math.min(storePage, storePages)
+  const visibleStores = filteredStores.slice(
+    (safeStorePage - 1) * PAGE_SIZE,
+    safeStorePage * PAGE_SIZE,
+  )
+
+  const exportStoresCsv = () => {
+    const header = ['Nome', 'Cidade', 'Status', 'Demonstrativo', 'Criado em']
+    const lines = filteredStores.map((s) =>
+      [
+        s.name,
+        s.expand?.city_id?.name || s.city_id,
+        s.status,
+        s.is_demo ? 'sim' : 'não',
+        s.created || '',
+      ]
+        .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
+        .join(';'),
+    )
+    const csv = '\uFEFF' + [header.join(';'), ...lines].join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `estabelecimentos-borali-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  // ---- Auditoria: filtro + paginação ----
+  const auditActions = useMemo(
+    () => Array.from(new Set(auditRows.map((r) => r.action).filter(Boolean))).sort(),
+    [auditRows],
+  )
+  const auditRoles = useMemo(
+    () => Array.from(new Set(auditRows.map((r) => r.role).filter(Boolean))).sort(),
+    [auditRows],
+  )
+  const filteredAudit = useMemo(() => {
+    const q = auditQuery.trim().toLowerCase()
+    return auditRows.filter((r) => {
+      if (auditActionFilter !== 'all' && r.action !== auditActionFilter) return false
+      if (auditRoleFilter !== 'all' && r.role !== auditRoleFilter) return false
+      if (!q) return true
+      return (
+        r.action?.toLowerCase().includes(q) ||
+        r.user_email?.toLowerCase().includes(q) ||
+        r.collection?.toLowerCase().includes(q) ||
+        r.record_id?.toLowerCase().includes(q)
+      )
+    })
+  }, [auditRows, auditQuery, auditActionFilter, auditRoleFilter])
+  const auditPages = Math.max(1, Math.ceil(filteredAudit.length / PAGE_SIZE))
+  const safeAuditPage = Math.min(auditPage, auditPages)
+  const visibleAudit = filteredAudit.slice(
+    (safeAuditPage - 1) * PAGE_SIZE,
+    safeAuditPage * PAGE_SIZE,
+  )
+
+  if (loading) {
+    return (
+      <div className="p-10 text-center text-slate-400 text-sm">Carregando central de gestão…</div>
+    )
+  }
+
+  const activeStores = stores.filter((s) => s.status === 'approved').length
+  const suspendedStores = stores.filter((s) => s.status === 'suspended').length
+  const demoStores = stores.filter((s) => s.is_demo).length
+
+  const renderModule = () => {
+    switch (activeModule) {
+      case 'overview':
+        return <OverviewModule />
+      case 'stores':
+        return <StoresModule />
+      case 'customers':
+        return <AdminCustomersPlaceholder />
+      case 'orders':
+        return <AdminOrdersPanel />
+      case 'finance':
+        return <DuesAdminPanel stores={stores} />
+      case 'central-catalog':
+        return <AdminCentralCatalogPlaceholder />
+      case 'categories':
+        return <CategoriesModule />
+      case 'cities':
+        return <CitiesModule />
+      case 'marketing':
+        return <AdminMarketingPlaceholder />
+      case 'support':
+        return <AdminSupportPlaceholder />
+      case 'admins':
+        return <AdminAdminsPlaceholder />
+      case 'audit':
+        return <AuditModule />
+      case 'settings':
+        return <AdminSettingsPlaceholder />
+      case 'health':
+        return (
+          <AdminHealthPanel
+            backendOnline={backendOnline}
+            backendLatencyMs={backendLatencyMs}
+            onRecheck={getBackendPing}
+            lastDuesCronLog={lastDuesCronLog}
+          />
+        )
+      default:
+        return null
+    }
+  }
+
+  return (
+    <div className="min-h-dvh bg-slate-50">
+      <div className="flex">
+        {/* Sidebar desktop */}
+        <aside
+          className="hidden lg:flex flex-col w-64 bg-[#0F2E5C] text-white min-h-dvh sticky top-0"
+          aria-label="Menu de módulos administrativos"
+        >
+          <SidebarContent
+            activeModule={activeModule}
+            onSelect={setActiveModule}
+            counts={{ stores: stores.length, orders: orders.length }}
+          />
+        </aside>
+
+        {/* Gaveta mobile */}
+        {sidebarOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true">
+            <button
+              className="absolute inset-0 bg-slate-900/50"
+              onClick={() => setSidebarOpen(false)}
+              aria-label="Fechar menu de módulos"
+            />
+            <aside className="relative w-72 max-w-[85%] h-dvh bg-[#0F2E5C] text-white overflow-y-auto">
+              <SidebarContent
+                activeModule={activeModule}
+                onSelect={(id) => {
+                  setActiveModule(id)
+                  setSidebarOpen(false)
+                }}
+                counts={{ stores: stores.length, orders: orders.length }}
+              />
+            </aside>
+          </div>
+        )}
+
+        <main className="flex-1 min-w-0">
+          <header className="lg:hidden sticky top-0 z-40 bg-[#0F2E5C] text-white p-3 flex items-center justify-between">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="p-2 rounded-lg hover:bg-white/10"
+              aria-label="Abrir menu de módulos"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <p className="text-sm font-bold">Central Borali</p>
+            <span className="w-9" aria-hidden="true" />
+          </header>
+
+          <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto">{renderModule()}</div>
+        </main>
+      </div>
+    </div>
+  )
+
+  /* ---------- módulos inline (dados reais já carregados no pai) ---------- */
+
+  function OverviewModule() {
+    const activeCities = cities.filter((c) => c.is_active).length
+    return (
+      <div className="space-y-6">
+        <div>
+          <h3 className="font-bold text-slate-900 text-lg">Visão geral</h3>
+          <p className="text-xs text-slate-500">
+            Indicadores calculados em tempo real a partir das coleções da plataforma (cities,
+            stores, categories, orders, merchant_dues e audit_log) — nenhum valor fixo no código.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <AdminMetricCard
+            label="Cidades"
+            value={cities.length}
+            hint={`${activeCities} ativa(s)`}
+            icon={Building2}
+          />
+          <AdminMetricCard
+            label="Estabelecimentos"
+            value={stores.length}
+            hint={`${activeStores} em operação • ${suspendedStores} suspenso(s)`}
+            icon={StoreIcon}
+          />
+          <AdminMetricCard label="Pedidos" value={orders.length} icon={ShoppingBag} />
+          <AdminMetricCard label="Categorias" value={categories.length} icon={Tags} />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <AdminMetricCard
+            label="Mensalidades pagas"
+            value={duesSummary ? formatBRL(duesSummary.paid) : '—'}
+            hint={
+              duesSummary ? `de ${formatBRL(duesSummary.total)} cobradas` : 'sem dados carregados'
+            }
+            icon={Wallet}
+            iconClass="bg-emerald-50 text-emerald-600"
+          />
+          <AdminMetricCard
+            label="Mensalidades pendentes"
+            value={duesSummary ? duesSummary.pending : '—'}
+            hint={
+              duesSummary && duesSummary.overdue > 0
+                ? `${duesSummary.overdue} vencida(s)`
+                : undefined
+            }
+            icon={Wallet}
+            iconClass="bg-amber-50 text-amber-600"
+          />
+          <AdminMetricCard
+            label="Estabelecimentos demonstrativos"
+            value={demoStores}
+            hint="marcador is_demo na base"
+            icon={StoreIcon}
+          />
+          <AdminMetricCard
+            label="Trilha de auditoria"
+            value={auditRows.length}
+            hint="registros em audit_log"
+            icon={ScrollText}
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs"
+            onClick={() => setActiveModule('stores')}
+          >
+            Gerenciar estabelecimentos
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs"
+            onClick={() => setActiveModule('orders')}
+          >
+            Ver pedidos
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs"
+            onClick={() => setActiveModule('finance')}
+          >
+            Financeiro e mensalidades
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs"
+            onClick={() => setActiveModule('audit')}
+          >
+            Trilha de auditoria
+          </Button>
         </div>
       </div>
     )
   }
 
-  return (
-    <div className="min-h-screen bg-[#F5F7FA] py-8">
-      <div className="max-w-7xl mx-auto px-4 space-y-6">
-        {/* CABEÇALHO */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-blue-50 text-[#1754AE] flex items-center justify-center border border-blue-100 flex-shrink-0">
-              <ShieldCheck className="w-7 h-7" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl font-bold text-slate-900">Administração Geral Borali</h1>
-                <Badge className="bg-blue-100 text-[#1754AE] border-blue-200 text-xs font-bold">
-                  v0.1 FUNDAÇÃO
-                </Badge>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Controle central da plataforma multicidade e multiempresa • Primeira cidade:
-                Óbidos/PA
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate('/obidos')}
-              className="text-xs"
-            >
-              Ver Marketplace
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => navigate('/roadmap')}
-              className="bg-[#1754AE] text-white text-xs"
-            >
-              <Sparkles className="w-3.5 h-3.5 mr-1 text-yellow-300" />
-              Documentação Roadmap
-            </Button>
-          </div>
+  function StoresModule() {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h3 className="font-bold text-slate-900 text-lg">Estabelecimentos</h3>
+          <p className="text-xs text-slate-500">
+            {stores.length} estabelecimento(s) cadastrado(s) em {cities.length} cidade(s).
+          </p>
         </div>
 
-        {/* METRICS CARDS */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <Card className="border-slate-200 bg-white">
-            <CardContent className="p-5 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500 font-medium">Cidades Cadastradas</p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-1">{cities.length}</h3>
-                <p className="text-[10px] text-emerald-600 font-medium mt-0.5">
-                  Óbidos (Piloto ativo)
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#1754AE] flex items-center justify-center">
-                <Building className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-slate-200 bg-white">
-            <CardContent className="p-5 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500 font-medium">Estabelecimentos</p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-1">{stores.length}</h3>
-                <p className="text-[10px] text-slate-400 mt-0.5">
-                  Piloto Distribuidora + Mercadinho
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <Store className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-slate-200 bg-white">
-            <CardContent className="p-5 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500 font-medium">Categorias Ativas</p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-1">{categories.length}</h3>
-                <p className="text-[10px] text-slate-400 mt-0.5">19 categorias da especificação</p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                <Layers className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-slate-200 bg-white">
-            <CardContent className="p-5 flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500 font-medium">Registros de Auditoria</p>
-                <h3 className="text-2xl font-bold text-slate-900 mt-1">{auditLogs.length}</h3>
-                <p className="text-[10px] text-purple-600 font-medium mt-0.5">
-                  LGPD e rastreabilidade
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-                <FileText className="w-5 h-5" />
-              </div>
-            </CardContent>
-          </Card>
+        <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
+          <div className="space-y-1.5 flex-1">
+            <Label htmlFor="stores-search">Buscar</Label>
+            <div className="relative">
+              <Search
+                className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
+              <Input
+                id="stores-search"
+                value={storeQuery}
+                onChange={(e) => {
+                  setStoreQuery(e.target.value)
+                  setStorePage(1)
+                }}
+                placeholder="Nome do estabelecimento ou cidade…"
+                className="pl-9 text-xs h-9"
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5 sm:w-44">
+            <Label htmlFor="stores-status">Situação</Label>
+            <Select
+              value={storeStatusFilter}
+              onValueChange={(v) => {
+                setStoreStatusFilter(v)
+                setStorePage(1)
+              }}
+            >
+              <SelectTrigger id="stores-status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas</SelectItem>
+                <SelectItem value="approved">Aprovados</SelectItem>
+                <SelectItem value="active">Ativos</SelectItem>
+                <SelectItem value="pending">Aguardando aprovação</SelectItem>
+                <SelectItem value="suspended">Suspensos</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button variant="outline" size="sm" className="text-xs h-9" onClick={exportStoresCsv}>
+            <Download className="w-3.5 h-3.5 mr-1" /> CSV
+          </Button>
         </div>
 
-        {/* ABAS DO ADMIN */}
-        <Tabs defaultValue="stores" className="w-full">
-          <TabsList className="bg-white border border-slate-200 p-1 rounded-xl shadow-sm mb-6">
-            <TabsTrigger value="stores" className="text-xs font-semibold px-4 py-2">
-              <Store className="w-4 h-4 mr-1.5" />
-              Estabelecimentos & Aprovação
-            </TabsTrigger>
-            <TabsTrigger value="cities" className="text-xs font-semibold px-4 py-2">
-              <Building className="w-4 h-4 mr-1.5" />
-              Cidades
-            </TabsTrigger>
-            <TabsTrigger value="categories" className="text-xs font-semibold px-4 py-2">
-              <Layers className="w-4 h-4 mr-1.5" />
-              Categorias ({categories.length})
-            </TabsTrigger>
-            <TabsTrigger value="audit" className="text-xs font-semibold px-4 py-2">
-              <FileText className="w-4 h-4 mr-1.5" />
-              Auditoria & Segurança
-            </TabsTrigger>
-            <TabsTrigger value="dues" className="text-xs font-semibold px-4 py-2">
-              <Wallet className="w-4 h-4 mr-1.5" />
-              Mensalidades
-            </TabsTrigger>
-            <TabsTrigger value="applications" className="text-xs font-semibold px-4 py-2">
-              <ClipboardList className="w-4 h-4 mr-1.5" />
-              Solicitações de cadastro
-            </TabsTrigger>
-          </TabsList>
-
-          {/* TAB 1: ESTABELECIMENTOS */}
-          <TabsContent value="stores" className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-900 text-lg">Estabelecimentos Cadastrados</h3>
-                <p className="text-xs text-slate-500">
-                  Aprovação de lojistas, controle de ativação e isolamento comercial
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[10px]">
-                    <tr>
-                      <th className="p-4">Estabelecimento</th>
-                      <th className="p-4">Cidade</th>
-                      <th className="p-4">Status</th>
-                      <th className="p-4">Taxa / Pedido Mín</th>
-                      <th className="p-4">Contato</th>
-                      <th className="p-4 text-right">Aprovação / Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {stores.map((s) => (
-                      <tr key={s.id} className="hover:bg-slate-50 transition">
-                        <td className="p-4">
-                          <div className="font-bold text-slate-900">{s.name}</div>
-                          <div className="text-[11px] text-slate-400">/{s.slug}</div>
-                          {s.is_demo && (
-                            <Badge
-                              variant="outline"
-                              className="text-[9px] bg-red-50 text-red-700 border-red-200 font-bold mt-0.5"
-                            >
-                              PILOTO DEMO
-                            </Badge>
-                          )}
-                        </td>
-                        <td className="p-4">
-                          <span className="font-medium text-slate-700">Óbidos - PA</span>
-                        </td>
-                        <td className="p-4">
-                          <Badge
-                            className={`text-xs ${
-                              s.status === 'approved'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-amber-50 text-amber-700 border-amber-200'
-                            }`}
-                          >
-                            {s.status === 'approved' ? 'Aprovada e Ativa' : s.status}
-                          </Badge>
-                        </td>
-                        <td className="p-4">
-                          <p className="font-semibold text-slate-800">
-                            R${' '}
-                            {Number(s.delivery_fee || 0)
-                              .toFixed(2)
-                              .replace('.', ',')}
-                          </p>
-                          <p className="text-[10px] text-slate-400">
-                            Mín: R${' '}
-                            {Number(s.min_order_value || 0)
-                              .toFixed(2)
-                              .replace('.', ',')}
-                          </p>
-                        </td>
-                        <td className="p-4 text-slate-600 font-mono text-[11px]">
-                          {s.whatsapp || s.phone || '-'}
-                        </td>
-                        <td className="p-4 text-right space-x-1">
-                          {s.status === 'approved' ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleToggleStoreStatus(s, 'suspended')}
-                              className="text-xs text-amber-700 hover:text-amber-800"
-                            >
-                              Suspender
-                            </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              onClick={() => handleToggleStoreStatus(s, 'approved')}
-                              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs"
-                            >
-                              Aprovar Loja
-                            </Button>
-                          )}
+        {filteredStores.length === 0 ? (
+          <EmptyState
+            icon={<StoreIcon className="w-6 h-6" />}
+            title="Nenhum estabelecimento encontrado"
+            description="Ajuste a busca ou o filtro de situação para ver outros resultados."
+          />
+        ) : (
+          <>
+            {/* Tabela desktop */}
+            <div className="hidden md:block rounded-2xl border border-slate-200 bg-white overflow-hidden">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-500 text-left">
+                    <th className="p-3 font-semibold">Estabelecimento</th>
+                    <th className="p-3 font-semibold">Cidade</th>
+                    <th className="p-3 font-semibold">Situação</th>
+                    <th className="p-3 font-semibold text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleStores.map((s) => (
+                    <tr key={s.id} className="border-t border-slate-100">
+                      <td className="p-3">
+                        <span className="font-semibold text-slate-900">{s.name}</span>{' '}
+                        {demoBadge(s)}
+                      </td>
+                      <td className="p-3 text-slate-500">{s.expand?.city_id?.name || s.city_id}</td>
+                      <td className="p-3">
+                        <StatusBadge status={s.status} />
+                      </td>
+                      <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
+                        {s.status !== 'approved' && (
                           <Button
                             size="sm"
-                            variant="ghost"
-                            onClick={() => navigate(`/obidos/${s.slug}`)}
-                            className="text-xs text-[#1754AE]"
+                            variant="outline"
+                            className="text-[11px] h-7"
+                            onClick={() => handleApprove(s)}
                           >
-                            Ver Loja
+                            <CheckCircle2 className="w-3 h-3 mr-1 text-emerald-600" /> Aprovar
                           </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </TabsContent>
-
-          {/* TAB 2: CIDADES */}
-          <TabsContent value="cities" className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-900 text-lg">Cidades do Marketplace</h3>
-                <p className="text-xs text-slate-500">
-                  Arquitetura multicidade preparada para expansão regional
-                </p>
-              </div>
+                        )}
+                        {s.status !== 'suspended' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-[11px] h-7"
+                            onClick={() => handleSuspend(s)}
+                          >
+                            <PauseCircle className="w-3 h-3 mr-1 text-amber-600" /> Suspender
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {cities.map((city) => (
-                <Card key={city.id} className="border-slate-200 bg-white">
-                  <CardContent className="p-5 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <MapPin className="w-5 h-5 text-[#E63239]" />
-                        <h4 className="font-bold text-base text-slate-900">
-                          {city.name} - {city.state}
-                        </h4>
-                      </div>
-                      {city.is_pilot && (
-                        <Badge className="bg-red-100 text-[#E63239] border border-red-200 font-bold text-[10px]">
-                          CIDADE PILOTO
-                        </Badge>
-                      )}
+            {/* Cards mobile */}
+            <div className="md:hidden space-y-2">
+              {visibleStores.map((s) => (
+                <Card key={s.id} className="border-slate-200 bg-white">
+                  <CardContent className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-semibold text-sm text-slate-900">{s.name}</span>
+                      <StatusBadge status={s.status} />
                     </div>
-                    <p className="text-xs text-slate-500">
-                      Slug de rota:{' '}
-                      <code className="bg-slate-100 px-1 py-0.5 rounded font-mono">
-                        /{city.slug}
-                      </code>
+                    {demoBadge(s)}
+                    <p className="text-[11px] text-slate-500">
+                      {s.expand?.city_id?.name || s.city_id}
                     </p>
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
-                      <span>Status: Ativa</span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => navigate(`/${city.slug}`)}
-                        className="text-xs"
-                      >
-                        Acessar Cidade
-                      </Button>
+                    <div className="flex gap-2 pt-1">
+                      {s.status !== 'approved' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-[11px] h-8"
+                          onClick={() => handleApprove(s)}
+                        >
+                          <CheckCircle2 className="w-3 h-3 mr-1 text-emerald-600" /> Aprovar
+                        </Button>
+                      )}
+                      {s.status !== 'suspended' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-[11px] h-8"
+                          onClick={() => handleSuspend(s)}
+                        >
+                          <PauseCircle className="w-3 h-3 mr-1 text-amber-600" /> Suspender
+                        </Button>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
               ))}
             </div>
-          </TabsContent>
 
-          {/* TAB 3: CATEGORIAS */}
-          <TabsContent value="categories" className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-900 text-lg">
-                  Categorias Comerciais Cadastradas ({categories.length})
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Todas as 19 categorias iniciais da especificação ativas e configuráveis por cidade
-                </p>
-              </div>
+            <Pagination
+              page={safeStorePage}
+              pages={storePages}
+              total={filteredStores.length}
+              onChange={setStorePage}
+            />
+          </>
+        )}
+      </div>
+    )
+  }
+
+  function CategoriesModule() {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h3 className="font-bold text-slate-900 text-lg">Categorias</h3>
+          <p className="text-xs text-slate-500">
+            {categories.length} categoria(s) usada(s) na vitrine do marketplace.
+          </p>
+        </div>
+        {categories.length === 0 ? (
+          <EmptyState
+            icon={<Tag className="w-6 h-6" />}
+            title="Nenhuma categoria cadastrada"
+            description="As categorias aparecem aqui assim que forem criadas na base de dados."
+          />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {categories.map((c) => (
+              <Card key={c.id} className="border-slate-200 bg-white">
+                <CardContent className="p-4 flex items-center gap-3">
+                  <span className="text-2xl" aria-hidden="true">
+                    {c.icon || '🏷️'}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 truncate">{c.name}</p>
+                    {c.description && (
+                      <p className="text-[11px] text-slate-500 truncate">{c.description}</p>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  function CitiesModule() {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h3 className="font-bold text-slate-900 text-lg">Cidades</h3>
+          <p className="text-xs text-slate-500">{cities.length} cidade(s) com operação Borali.</p>
+        </div>
+        {cities.length === 0 ? (
+          <EmptyState
+            icon={<MapPin className="w-6 h-6" />}
+            title="Nenhuma cidade cadastrada"
+            description="As cidades atendidas pela plataforma aparecerão aqui."
+          />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {cities.map((c) => (
+              <Card key={c.id} className="border-slate-200 bg-white">
+                <CardContent className="p-4 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 truncate">
+                      {c.name} — {c.state}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {stores.filter((s) => s.city_id === c.id).length} estabelecimento(s)
+                    </p>
+                  </div>
+                  {c.is_active ? (
+                    <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px]">
+                      Ativa
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="text-[10px]">
+                      Inativa
+                    </Badge>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  function AuditModule() {
+    return (
+      <div className="space-y-4">
+        <div>
+          <h3 className="font-bold text-slate-900 text-lg">Auditoria de Ações</h3>
+          <p className="text-xs text-slate-500">
+            {auditRows.length} registro(s) na trilha de auditoria (inclui execuções automáticas e
+            testes de homologação anteriores).
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="audit-search">Buscar</Label>
+            <div className="relative">
+              <Search
+                className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
+              <Input
+                id="audit-search"
+                value={auditQuery}
+                onChange={(e) => {
+                  setAuditQuery(e.target.value)
+                  setAuditPage(1)
+                }}
+                placeholder="Ação, e-mail, coleção…"
+                className="pl-9 text-xs h-9"
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="audit-action">Ação</Label>
+            <Select
+              value={auditActionFilter}
+              onValueChange={(v) => {
+                setAuditActionFilter(v)
+                setAuditPage(1)
+              }}
+            >
+              <SelectTrigger id="audit-action">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas as ações</SelectItem>
+                {auditActions.map((a) => (
+                  <SelectItem key={a} value={a}>
+                    {a}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="audit-role">Papel</Label>
+            <Select
+              value={auditRoleFilter}
+              onValueChange={(v) => {
+                setAuditRoleFilter(v)
+                setAuditPage(1)
+              }}
+            >
+              <SelectTrigger id="audit-role">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos os papéis</SelectItem>
+                {auditRoles.map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {r}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        {filteredAudit.length === 0 ? (
+          <EmptyState
+            icon={<ScrollText className="w-6 h-6" />}
+            title="Nenhum registro de auditoria corresponde"
+            description="Ajuste a busca ou os filtros de ação e papel."
+          />
+        ) : (
+          <>
+            <div className="hidden md:block rounded-2xl border border-slate-200 bg-white overflow-hidden">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-500 text-left">
+                    <th className="p-3 font-semibold">Quando</th>
+                    <th className="p-3 font-semibold">Ação</th>
+                    <th className="p-3 font-semibold">Papel</th>
+                    <th className="p-3 font-semibold">Usuário</th>
+                    <th className="p-3 font-semibold">Coleção / registro</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleAudit.map((r) => (
+                    <tr key={r.id} className="border-t border-slate-100 align-top">
+                      <td className="p-3 text-slate-500 whitespace-nowrap">
+                        {r.created ? new Date(r.created).toLocaleString('pt-BR') : '—'}
+                      </td>
+                      <td className="p-3">
+                        <code className="font-mono text-[11px] text-[#1754AE]">{r.action}</code>
+                      </td>
+                      <td className="p-3 text-slate-500">{r.role || '—'}</td>
+                      <td className="p-3 text-slate-500 truncate max-w-[16rem]">
+                        {r.user_email || r.user_id || 'sistema'}
+                      </td>
+                      <td className="p-3 text-slate-500">
+                        {r.collection || '—'}
+                        {r.record_id ? (
+                          <span className="block font-mono text-[10px] text-slate-400 truncate max-w-[10rem]">
+                            {r.record_id}
+                          </span>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-              {categories.map((cat, idx) => (
-                <div
-                  key={cat.id}
-                  className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between"
-                >
-                  <div>
-                    <span className="text-[10px] font-mono text-slate-400 block">
-                      #{idx + 1} • {cat.slug}
-                    </span>
-                    <h5 className="font-bold text-xs text-slate-800">{cat.name}</h5>
-                  </div>
-                  <Badge
-                    variant="outline"
-                    className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]"
-                  >
-                    Ativa
-                  </Badge>
-                </div>
+            {/* Cards mobile */}
+            <div className="md:hidden space-y-2">
+              {visibleAudit.map((r) => (
+                <Card key={r.id} className="border-slate-200 bg-white">
+                  <CardContent className="p-4 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <code className="font-mono text-[11px] text-[#1754AE]">{r.action}</code>
+                      <span className="text-[10px] text-slate-400">
+                        {r.created ? new Date(r.created).toLocaleString('pt-BR') : '—'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      {r.user_email || r.user_id || 'sistema'} • {r.collection || '—'}
+                      {r.role ? ` • ${r.role}` : ''}
+                    </p>
+                  </CardContent>
+                </Card>
               ))}
             </div>
-          </TabsContent>
 
-          {/* TAB 4: AUDITORIA */}
-          <TabsContent value="audit" className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-900 text-lg">Trilha de Auditoria & LGPD</h3>
-                <p className="text-xs text-slate-500">
-                  Registro cronológico de acessos, alterações e cadastros do sistema
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[10px]">
-                    <tr>
-                      <th className="p-3">Data / Hora</th>
-                      <th className="p-3">Ação</th>
-                      <th className="p-3">Usuário</th>
-                      <th className="p-3">Função</th>
-                      <th className="p-3">Recurso</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {auditLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="p-8 text-center text-slate-400">
-                          Nenhum evento registrado ainda. As ações administrativas e logins serão
-                          gravados aqui.
-                        </td>
-                      </tr>
-                    ) : (
-                      auditLogs.map((log) => (
-                        <tr key={log.id} className="hover:bg-slate-50">
-                          <td className="p-3 font-mono text-slate-500 text-[11px]">
-                            {log.created ? new Date(log.created).toLocaleString('pt-BR') : '-'}
-                          </td>
-                          <td className="p-3 font-semibold text-slate-800">{log.action}</td>
-                          <td className="p-3 text-slate-600">{log.user_email || 'Sistema'}</td>
-                          <td className="p-3">
-                            <Badge variant="secondary" className="text-[10px]">
-                              {log.user_role || 'anônimo'}
-                            </Badge>
-                          </td>
-                          <td className="p-3 font-mono text-slate-500 text-[11px]">
-                            {log.resource}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </TabsContent>
-
-          {/* TAB 5: MENSALIDADES (Prioridade 2 — gestão manual) */}
-          <TabsContent value="dues" className="space-y-4">
-            <div>
-              <h3 className="font-bold text-slate-900 text-lg">Gestão de Mensalidades</h3>
-              <p className="text-xs text-slate-500">
-                Cobrança manual por estabelecimento — sem integração de pagamento automática nesta
-                etapa. Cron diário em America/Santarem: aviso 5/1 dias, carência de 3 dias e
-                bloqueio automático após a carência; reativação imediata ao registrar pagamento.
-              </p>
-            </div>
-            <DuesAdminPanel stores={stores} />
-          </TabsContent>
-
-          {/* TAB 6: SOLICITAÇÕES DE CADASTRO (mock local — sem escrita no banco) */}
-          <TabsContent value="applications" className="space-y-4">
-            <StoreApplicationsAdminPanel />
-          </TabsContent>
-        </Tabs>
+            <Pagination
+              page={safeAuditPage}
+              pages={auditPages}
+              total={filteredAudit.length}
+              onChange={setAuditPage}
+            />
+          </>
+        )}
       </div>
+    )
+  }
+}
+
+/* ---------------- componentes de apoio (fora do componente principal) ---------------- */
+
+function SidebarContent({
+  activeModule,
+  onSelect,
+  counts,
+}: {
+  activeModule: AdminModuleId
+  onSelect: (id: AdminModuleId) => void
+  counts: { stores: number; orders: number }
+}) {
+  const groups: Array<'Gestão' | 'Operação' | 'Plataforma'> = ['Gestão', 'Operação', 'Plataforma']
+  return (
+    <div className="flex flex-col h-full">
+      <div className="p-4 border-b border-white/10">
+        <p className="font-bold text-sm">Central Borali</p>
+        <p className="text-[10px] text-white/60">Gestão do marketplace</p>
+      </div>
+      <nav className="flex-1 p-2 space-y-4 overflow-y-auto">
+        {groups.map((g) => (
+          <div key={g}>
+            <p className="px-2 pt-2 pb-1 text-[10px] uppercase tracking-wider text-white/40 font-semibold">
+              {g}
+            </p>
+            <ul className="space-y-0.5">
+              {MODULES.filter((m) => m.group === g).map((m) => {
+                const Icon = m.icon
+                const badgeValue =
+                  m.id === 'stores' ? counts.stores : m.id === 'orders' ? counts.orders : undefined
+                const active = activeModule === m.id
+                return (
+                  <li key={m.id}>
+                    <button
+                      onClick={() => onSelect(m.id)}
+                      aria-current={active ? 'page' : undefined}
+                      className={cn(
+                        'w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left',
+                        active
+                          ? 'bg-white/15 text-white'
+                          : 'text-white/75 hover:bg-white/10 hover:text-white',
+                      )}
+                    >
+                      <Icon className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+                      <span className="flex-1 truncate">{m.label}</span>
+                      {badgeValue !== undefined && badgeValue > 0 && (
+                        <span className="text-[10px] bg-white/15 rounded-full px-1.5 py-0.5">
+                          {badgeValue}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
     </div>
   )
 }

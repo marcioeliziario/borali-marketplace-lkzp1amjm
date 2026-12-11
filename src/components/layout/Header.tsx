@@ -10,7 +10,6 @@ import {
   Compass,
   LogOut,
   Package,
-  Sparkles,
 } from 'lucide-react'
 import { BoraliLogo } from '@/components/brand/BoraliLogo'
 import { useCity } from '@/contexts/CityContext'
@@ -85,13 +84,13 @@ export const Header: React.FC = () => {
             </DropdownMenu>
           </div>
 
-          {/* Endereço de entrega (estrutura v0.1) */}
+          {/* Endereço de entrega */}
           <div className="flex items-center gap-2 truncate">
             <span className="text-white/70 hidden md:inline">Entregar em:</span>
             <button
               onClick={() => {
                 const novo = window.prompt(
-                  'Informe o endereço/bairro para simulação de entrega em Óbidos:',
+                  'Informe o endereço/bairro para entrega em Óbidos:',
                   deliveryAddress,
                 )
                 if (novo) setDeliveryAddress(novo)
@@ -103,14 +102,7 @@ export const Header: React.FC = () => {
             </button>
           </div>
 
-          {/* Link para o Roadmap v0.1 -> v1.0 */}
-          <Link
-            to="/roadmap"
-            className="hidden lg:flex items-center gap-1 text-[11px] bg-white/10 hover:bg-white/20 text-white px-2 py-0.5 rounded-full transition"
-          >
-            <Sparkles className="w-3 h-3 text-yellow-300" />
-            <span>Roadmap do Projeto</span>
-          </Link>
+          <div className="hidden lg:block" />
         </div>
       </div>
 
@@ -123,15 +115,6 @@ export const Header: React.FC = () => {
 
         {/* Ações desktop */}
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Botão Roadmap Mobile/Tablet */}
-          <Link
-            to="/roadmap"
-            className="flex lg:hidden items-center gap-1 text-xs bg-white/10 hover:bg-white/20 text-white px-2.5 py-1.5 rounded-md transition"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-yellow-300" />
-            <span className="hidden sm:inline">Roadmap</span>
-          </Link>
-
           {/* Menu do Usuário / Auth */}
           {user ? (
             <DropdownMenu>
