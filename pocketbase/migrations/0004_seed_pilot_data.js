@@ -7,7 +7,7 @@ migrate(
     const productsCol = app.findCollectionByNameOrId('products')
 
     // 1. Seed Usuário Administrador
-    const adminEmail = 'marcio.eliziario@hotmail.com'
+    const adminEmail = 'admin@borali.test'
     let adminUser
     try {
       adminUser = app.findAuthRecordByEmail('_pb_users_auth_', adminEmail)

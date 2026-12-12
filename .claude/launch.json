@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "borali-vite",
+      "runtimeExecutable": "/bin/zsh",
+      "runtimeArgs": ["-lc", "cd /Users/marcioeliziario/borali-marketplace-lkzp1amjm && npm run dev -- --host 127.0.0.1"],
+      "port": 8080
+    }
+  ]
+}
