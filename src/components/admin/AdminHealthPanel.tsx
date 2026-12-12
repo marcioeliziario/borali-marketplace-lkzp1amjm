@@ -34,7 +34,7 @@ function parseCronDetails(raw?: any): { aviso?: number; carencia?: number; bloqu
     return {
       aviso: Number(d.aviso ?? d.notified ?? 0) || 0,
       carencia: Number(d.carencia ?? d.grace ?? 0) || 0,
-      bloqueados: Number(d.bloqueados ?? d.blocked ?? 0) || 0,
+      bloqueados: Number(d.bloqueados ?? d.bloqueada ?? d.blocked ?? 0) || 0,
     }
   } catch {
     return {}

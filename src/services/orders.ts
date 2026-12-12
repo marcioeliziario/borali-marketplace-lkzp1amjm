@@ -18,9 +18,8 @@ import {
 //   (recálculo de preços, estoque transacional, idempotência e bloqueio 403
 //   acontecem TODOS no servidor — nunca confie em valores do cliente).
 //
-// TRANSIÇÕES de status: PATCH /api/collections/orders/{id} (regra da coleção
-// exige admin ou loja dona e somente o campo status/cancel_reason; o hook
-// grava order_status_history e rejeita transições inválidas).
+// TRANSIÇÕES de status: PATCH /backend/v1/borali/orders/{id}/status.
+// A rota grava pedido, estoque, histórico e auditoria na mesma transação.
 // ---------------------------------------------------------------------------
 
 const ORDERS_EXPAND = 'store_id'
@@ -98,9 +97,11 @@ export interface StatusChangeInput {
  * cancelamento.
  */
 export async function changeOrderStatus(id: string, input: StatusChangeInput): Promise<Order> {
-  const patch: Record<string, unknown> = { status: input.to_status }
-  if (input.cancel_reason !== undefined) patch.cancel_reason = input.cancel_reason
-  return await pb.collection('orders').update<Order>(id, patch)
+  const response = await pb.send<{ order: Order }>(`/backend/v1/borali/orders/${id}/status`, {
+    method: 'PATCH',
+    body: input,
+  })
+  return response.order
 }
 
 /** Cancelamento pelo CLIENTE (só enquanto aguardando confirmação). */
