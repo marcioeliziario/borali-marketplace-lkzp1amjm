@@ -1,4 +1,34 @@
-# Borali Marketplace · retomada técnica da consolidação
+# Borali Marketplace · consolidação para o piloto
+
+## Rodada v0.0.87 · 12 de dezembro de 2026
+
+**GO para revisão e homologação integrada do PR #4. NO-GO para iniciar o piloto comercial nesta rodada.** O checkout continua bloqueado na interface.
+
+O PR #4 estava em `2b567b6` (v0.0.85). O commit do Skip `953d53a02b6d3d4bddfd2f14aa2b49c1f1a8e77d` (v0.0.87) foi incorporado com seu histórico, na própria branch do PR. As migrações e correções técnicas do PR foram preservadas. O conflito em `docs/backend-dependencies.md` foi resolvido mantendo a versão da v0.0.87, com as dependências da área administrativa.
+
+- **Ferramentas incorporadas:** busca global, sino de pendências, relatórios analíticos com CSV e resumo operacional do lojista com mensalidade da própria loja.
+- **Correções de integração:** `/admin/pedidos` agora abre o painel administrativo quando a rota coincide com o padrão de cidade. O sino consulta dados só após autenticação como administrador e exclui pedidos de lojas demo dos contadores. O backend reserva alteração de status e ativação de loja ao administrador, mantendo a edição comum do lojista na própria loja.
+- **Ambiente:** PocketBase 0.36.0 descartável e Chromium 156, em loopback com dados sintéticos. O navegador permitiu apenas as origens locais do frontend e do PocketBase.
+
+| Verificação                                               | Resultado                                                                                                                                                                                                                                                                                                       |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`, lint, typecheck e build | PASS. Lint mantém avisos e o Vite indica chunk grande e importação dinâmica compartilhada.                                                                                                                                                                                                                      |
+| `pnpm test`                                               | PASS. 31/31 testes de notificações e três grupos do service worker.                                                                                                                                                                                                                                             |
+| `pnpm test:homologation`                                  | PASS. 17/17 cenários, incluindo idempotência, rollback, concorrência no cancelamento, isolamento e estoque.                                                                                                                                                                                                     |
+| `pnpm test:browser`                                       | PASS. Chromium em 1440×900 e 390×844, com checkout bloqueado.                                                                                                                                                                                                                                                   |
+| `node tests/browser/admin.js`                             | PASS. Busca por pedido com navegação pelo teclado, sino com atualização e exclusão de pedidos demo, relatórios e CSV, aprovação e suspensão com confirmação. Validou permissões de visitante, cliente, lojista e administrador de aplicação, mensalidade restrita à loja e bloqueio de reativação pelo lojista. |
+
+### Bloqueios para o piloto comercial
+
+1. Homologar o envio de pedido no ambiente específico do piloto e autorizar sua habilitação. Cobrir do checkout ao atendimento e cancelamento, com as formas de pagamento diretas previstas no roadmap.
+2. Confirmar o onboarding das lojas piloto e o provisionamento das contas administrativas no ambiente de destino. O módulo de solicitações ainda usa a fonte local de demonstração. Convites, gestão de clientes e permissões granulares dependem dos contratos registrados em [docs/backend-dependencies.md](docs/backend-dependencies.md).
+3. Antes de aplicar mudanças num banco persistente, conferir o ledger, o schema e as regras instaladas e validar recuperação com backup do ambiente de destino. A rodada atual usou um banco novo e descartável. A instalação e a atualização do PWA em iOS/Safari real continuam pendentes.
+
+A rodada atual repetiu as suítes existentes e acrescentou verificação direcionada da administração. As evidências anteriores de cron e seeds estão registradas abaixo. A aplicação não foi publicada, nenhuma conexão com o backend compartilhado foi utilizada e o PR permanece em rascunho.
+
+---
+
+## Histórico · retomada técnica v0.0.85
 
 **Parecer:** a fundação técnica está pronta para revisão no PR #4, com o checkout comercial ainda bloqueado. A branch foi atualizada com a `main` vigente, recebeu o roadmap do PR #5 e foi validada somente em ambiente local descartável.
 

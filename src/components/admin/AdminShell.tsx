@@ -16,16 +16,21 @@ import {
   PanelLeftOpen,
   Menu,
   X,
+  Search,
+  Bell,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { BoraliLogo } from '@/components/brand/BoraliLogo'
 import { useAuth } from '@/contexts/AuthContext'
+import { AdminGlobalSearch } from '@/components/admin/AdminGlobalSearch'
+import { useAdminNotifications } from '@/components/admin/useAdminNotifications'
+import { AdminNotificationsPanel } from '@/components/admin/AdminNotificationsPanel'
 
 /**
  * Shell da Central Borali — área administrativa INDEPENDENTE do marketplace.
  * Não usa Header/Footer/Cart/CityContext do consumidor: menu lateral recolhível,
- * cabeçalho administrativo com identificação do administrador e logout.
+ * cabeçalho administrativo com busca global, sino de pendências e logout.
  */
 
 interface NavItem {
@@ -78,6 +83,9 @@ export const AdminShell: React.FC<AdminShellProps> = ({ children }) => {
   const navigate = useNavigate()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [notifOpen, setNotifOpen] = useState(false)
+  const notifications = useAdminNotifications(!isLoading && !!user && isAdmin)
 
   // Fecha a gaveta ao trocar de seção e ao voltar para desktop.
   useEffect(() => {
@@ -249,7 +257,49 @@ export const AdminShell: React.FC<AdminShellProps> = ({ children }) => {
               <PanelLeftClose className="w-5 h-5" aria-hidden="true" />
             )}
           </Button>
+
+          {/* Busca global administrativa */}
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Abrir busca global"
+            className={cn(
+              'flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5',
+              'text-sm text-slate-400 transition-colors hover:border-slate-300 hover:bg-white',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1754AE]',
+              'max-w-[180px] sm:max-w-xs md:max-w-sm',
+            )}
+          >
+            <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline truncate">Buscar no painel…</span>
+            <kbd className="ml-auto hidden shrink-0 rounded border border-slate-200 bg-white px-1 font-sans text-[10px] text-slate-400 md:inline">
+              /
+            </kbd>
+          </button>
+
           <div className="flex-1" />
+
+          {/* Sino de pendências administrativas */}
+          <button
+            type="button"
+            onClick={() => setNotifOpen((v) => !v)}
+            aria-label={`Pendências administrativas${notifications.total ? ` (${notifications.total})` : ''}`}
+            aria-expanded={notifOpen}
+            className="relative rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1754AE]"
+          >
+            <Bell className="w-5 h-5" aria-hidden="true" />
+            {notifications.total > 0 && (
+              <span
+                className={cn(
+                  'absolute -right-0.5 -top-0.5 flex h-5 min-w-[1.25rem] items-center justify-center',
+                  'rounded-full bg-red-500 px-1 text-[10px] font-bold text-white',
+                )}
+              >
+                {notifications.total > 99 ? '99+' : notifications.total}
+              </span>
+            )}
+          </button>
+
           {isLoading ? null : (
             <div className="flex items-center gap-2.5">
               <div className="hidden sm:block text-right">
@@ -267,6 +317,15 @@ export const AdminShell: React.FC<AdminShellProps> = ({ children }) => {
         </header>
         <main className="flex-1 px-3 py-4 sm:px-6 sm:py-6">{children}</main>
       </div>
+
+      <AdminGlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
+      <AdminNotificationsPanel
+        open={notifOpen}
+        onOpenChange={setNotifOpen}
+        groups={notifications.groups}
+        loading={notifications.loading}
+        onRefresh={notifications.refresh}
+      />
     </div>
   )
 }

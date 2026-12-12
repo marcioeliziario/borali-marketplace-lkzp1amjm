@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import {
@@ -14,7 +14,7 @@ import {
   logAudit,
   getStoreOrders,
 } from '@/services/api'
-import type { Product, Store, StoreCategory, Order } from '@/types'
+import type { Product, StoreCategory, Order } from '@/types'
 import { getEffectivePrice, isPromoActive, getPromoInfo, formatBRL } from '@/lib/catalog'
 import { productsToCSV } from '@/lib/csv'
 import {
@@ -33,6 +33,9 @@ import { DuesMerchantPanel } from '@/components/merchant/DuesMerchantPanel'
 import { StoreSettingsCenter } from '@/components/merchant/StoreSettingsCenter'
 import { MerchantOnboarding } from '@/components/merchant/MerchantOnboarding'
 import MerchantNotificationBar from '@/components/merchant/MerchantNotificationBar'
+import type { StoreWithDues } from '@/types/merchantOverview'
+import { MerchantOverviewPanel } from '@/components/merchant/MerchantOverviewPanel'
+import { getMyStoreDues, type MerchantDues } from '@/services/dues'
 import { useMerchantNotifications } from '@/hooks/useMerchantNotifications'
 import { useMerchantOnboardingPWA } from '@/hooks/useMerchantOnboardingPWA'
 import pb from '@/lib/pocketbase/client'
@@ -87,8 +90,9 @@ type QuickEditModal = { product: Product; section: 'photos' | 'variations' | 'co
 export const MerchantDashboard: React.FC = () => {
   const { user, logout } = useAuth()
   const { toast } = useToast()
+  const location = useLocation()
 
-  const [store, setStore] = useState<Store | null>(null)
+  const [store, setStore] = useState<StoreWithDues | null>(null)
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<StoreCategory[]>([])
   const [orders, setOrders] = useState<Order[]>([])
@@ -111,7 +115,12 @@ export const MerchantDashboard: React.FC = () => {
   const [stockOpen, setStockOpen] = useState(false)
   const [csvImportOpen, setCsvImportOpen] = useState(false)
   const [deleting, setDeleting] = useState<Product | null>(null)
-  const [view, setView] = useState<'catalogo' | 'configuracoes' | 'onboarding'>('catalogo')
+  const [view, setView] = useState<'catalogo' | 'configuracoes' | 'onboarding'>(() => {
+    const stateView = (location.state as { view?: string } | null)?.view
+    return stateView === 'configuracoes' || stateView === 'onboarding'
+      ? (stateView as 'configuracoes' | 'onboarding')
+      : 'catalogo'
+  })
 
   // Central de Notificações: consome o store SINGLETON (a MESMA instância da
   // fila de pedidos — nunca uma segunda conexão realtime). O teardown
@@ -129,14 +138,17 @@ export const MerchantDashboard: React.FC = () => {
     const load = async () => {
       setLoading(true)
       try {
-        const [storeData, prods, cats, ords] = await Promise.all([
+        const [storeData, prods, cats, ords, duesList] = await Promise.all([
           getStoreById(user.store_id),
           getMerchantProducts(user.store_id),
           getAllStoreCategoriesAdmin(user.store_id),
           getStoreOrders(user.store_id),
+          // Mensalidades da PRÓPRIA loja (listRule limita à própria loja — regra
+          // de acesso do backend; nada de dados de terceiros)
+          getMyStoreDues(user.store_id).catch(() => [] as MerchantDues[]),
         ])
         if (cancelled) return
-        setStore(storeData)
+        setStore(storeData ? { ...storeData, dues: duesList } : null)
         setProducts(prods)
         setCategories(cats)
         setOrders(ords)
@@ -514,6 +526,9 @@ export const MerchantDashboard: React.FC = () => {
       )}
 
       <div className={view === 'catalogo' ? '' : 'hidden'}>
+        {/* Resumo operacional real (pedidos, mensalidade, produtos, pendências) */}
+        <MerchantOverviewPanel store={store} products={products} orders={orders} />
+
         {/* Mensalidade (leitura — loja não altera valores/status) */}
         <DuesMerchantPanel store={store} />
 

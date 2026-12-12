@@ -76,6 +76,8 @@ pnpm preview --host 127.0.0.1 --port 14174 --strictPort
 
 Com o preview em execução e as mesmas variáveis de ambiente do PocketBase, rode `node tests/browser/run.js`. Defina `CHROMIUM_PATH` se o Chromium estiver fora de `/usr/bin/chromium`. Rode `node tests/pwa/run.js` para testar os eventos do service worker isoladamente.
 
+Para a matriz de permissões e as ferramentas administrativas da v0.0.87, rode `node tests/browser/admin.js` com o mesmo preview, PocketBase e variáveis. Use uma instância descartável e execute as suítes de browser uma por vez.
+
 ## Saída esperada
 
 ```

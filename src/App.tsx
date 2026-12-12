@@ -37,6 +37,24 @@ const App = () => (
             <Toaster />
             <Sonner />
             <Routes>
+              {/* Central administrativa antes das rotas /:citySlug para reservar /admin/pedidos */}
+              <Route
+                path="/admin"
+                element={
+                  <AdminShell>
+                    <AdminDashboard />
+                  </AdminShell>
+                }
+              />
+              <Route
+                path="/admin/:section"
+                element={
+                  <AdminShell>
+                    <AdminDashboard />
+                  </AdminShell>
+                }
+              />
+
               <Route element={<Layout />}>
                 {/* Rota inicial redireciona para a primeira cidade piloto Óbidos */}
                 <Route path="/" element={<Navigate to="/obidos" replace />} />
@@ -80,24 +98,6 @@ const App = () => (
                 <Route path="/venda-no-borali" element={<SellOnBoraliPage />} />
                 <Route path="/venda-no-borali/solicitar" element={<StoreApplyPage />} />
               </Route>
-
-              {/* Central administrativa — FORA do Layout do marketplace */}
-              <Route
-                path="/admin"
-                element={
-                  <AdminShell>
-                    <AdminDashboard />
-                  </AdminShell>
-                }
-              />
-              <Route
-                path="/admin/:section"
-                element={
-                  <AdminShell>
-                    <AdminDashboard />
-                  </AdminShell>
-                }
-              />
 
               <Route path="*" element={<NotFound />} />
             </Routes>
