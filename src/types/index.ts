@@ -104,6 +104,8 @@ export interface StockMovement {
   id: string
   store_id: string
   product_id: string
+  order_id?: string
+  order_item_id?: string
   variation_key?: string
   delta: number
   result_stock: number
@@ -306,6 +308,7 @@ export interface Order {
   customer_note?: string
   cancel_reason?: string
   idempotency_key?: string
+  stock_restored?: boolean
   total_items?: number
   created?: string
   updated?: string

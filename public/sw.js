@@ -1,174 +1,117 @@
-/**
- * Service Worker do Borali Marketplace (JS puro — servido de public/sw.js).
- *
- * Estratégias:
- *  - Shell estático (assets com hash de build, fontes, imagens): cache-first,
- *    pois são imutáveis. Shell básico offline: /offline.html.
- *  - Informações comerciais dinâmicas (catálogo, lojas, produtos, categorias,
- *    cidades, promoções do PocketBase PÚBLICO): network-first, caindo para o
- *    cache apenas sem conexão.
- *  - PROIBIDO CACHEAR: qualquer chamada autenticada ou de dados sensíveis —
- *    pedidos, estoque, carrinho, endereços, perfil, preços calculados,
- *    informações financeiras, arquivos do painel do lojista e do admin,
- *    settings, auth. Para essas rotas a resposta sempre vem da rede.
- *  - Navegação: network-first, com fallback para shell cacheado ou /offline.html.
- *  - Atualização de versão: o SW novo fica "waiting"; o app avisa o usuário e
- *    só aplica (skipWaiting + reload) com clique explícito em "Atualizar",
- *    nunca durante checkout/onboarding (checagem no lado do app).
- */
-
-const VERSION = 'v1'
-const SHELL_CACHE = `borali-shell-${VERSION}`
-const RUNTIME_CACHE = `borali-runtime-${VERSION}`
+/** Cache do PWA limitado a arquivos estáticos públicos servidos sem credenciais. */
+const SHELL_CACHE = 'borali-shell-v2'
 const OFFLINE_URL = '/offline.html'
 
-// Endpoints públicos PocketBase usados para dados COMERCIAIS dinâmicos:
-// catálogo, lojas, produtos, categorias, cidades (network-first).
-const PUBLIC_PB_READ =
-  /\/api\/collections\/(cities|categories|stores|products|store_categories|store_settings)\/records/
+const STATIC_FILES = new Map([
+  [OFFLINE_URL, /^text\/html$/i],
+  ['/manifest.json', /^application\/(manifest\+)?json$/i],
+  ['/favicon.svg', /^image\/svg\+xml$/i],
+  ['/favicon.ico', /^image\/(x-icon|vnd\.microsoft\.icon)$/i],
+  ['/og-image.png', /^image\/png$/i],
+  ['/icons/icon-512.svg', /^image\/svg\+xml$/i],
+  ['/icons/icon-maskable.svg', /^image\/svg\+xml$/i],
+  ...['icon-192', 'icon-512', 'icon-maskable-192', 'icon-maskable-512', 'apple-touch-icon'].map(
+    (name) => [`/icons/${name}.png`, /^image\/png$/i],
+  ),
+])
+const BUILD_ASSET = /^\/assets\/[\w.-]+-[\w-]{8}\.(js|css|png|jpe?g|webp|svg|woff2?)$/
 
-// Rotas NUNCA cacheadas (autenticadas ou sensíveis).
-const NEVER_CACHE = [
-  /\/api\/collections\/users/,
-  /\/api\/collections\/orders/,
-  /\/api\/collections\/order_items/,
-  /\/api\/collections\/stock_movements/,
-  /\/api\/collections\/addresses/,
-  /\/api\/collections\/carts/,
-  /\/api\/collections\/payments/,
-  /\/api\/collections\/dues/,
-  /\/api\/collections\/audit_log/,
-  /\/api\/collections\/_superusers/,
-  /\/api\/health/,
-  /\/api\/settings/,
-  /\/api\/logs/,
-  /\/api\/collections\/[a-z_]+\/auth/,
-  /\/api\/files\//,
-]
-
-function isNeverCache(url) {
-  if (url.origin !== self.location.origin) return false
-  return NEVER_CACHE.some(function (rx) {
-    return rx.test(url.pathname)
-  })
+function staticType(pathname) {
+  if (STATIC_FILES.has(pathname)) return STATIC_FILES.get(pathname)
+  const match = BUILD_ASSET.exec(pathname)
+  if (!match) return null
+  if (match[1] === 'js') return /^(text|application)\/javascript$/i
+  if (match[1] === 'css') return /^text\/css$/i
+  if (match[1].startsWith('woff')) return /^font\/woff2?$/i
+  return /^image\/(png|jpeg|webp|svg\+xml)$/i
 }
 
-function isPublicPbRead(request, url) {
-  if (request.method !== 'GET') return false
-  if (url.origin !== self.location.origin) return false
-  // Só cacheia leitura pública: sem Authorization na requisição.
-  if (request.headers.has('Authorization')) return false
-  return PUBLIC_PB_READ.test(url.pathname)
-}
-
-function isStaticAsset(url) {
+function cacheable(response, type) {
+  const mime = (response.headers.get('Content-Type') || '').split(';')[0].trim()
+  const policy = response.headers.get('Cache-Control') || ''
+  const vary = response.headers.get('Vary') || ''
   return (
-    url.pathname.startsWith('/assets/') ||
-    url.pathname === '/favicon.svg' ||
-    url.pathname === '/favicon.ico' ||
-    url.pathname === '/og-image.png' ||
-    url.pathname === '/manifest.json' ||
-    /\.(png|jpg|jpeg|webp|gif|svg|woff2?|ttf|otf|ico)$/i.test(url.pathname)
+    response.status === 200 &&
+    !response.redirected &&
+    type.test(mime) &&
+    !/\b(private|no-store)\b/i.test(policy) &&
+    !/(^|,)\s*(\*|cookie|authorization)\s*(,|$)/i.test(vary)
   )
 }
 
-self.addEventListener('install', function (event) {
+self.addEventListener('install', (event) => {
   event.waitUntil(
-    (async function () {
-      // Pré-cacheia apenas o shell mínimo: página offline.
+    (async () => {
+      const response = await fetch(OFFLINE_URL, {
+        credentials: 'omit',
+        redirect: 'error',
+        cache: 'reload',
+      })
+      if (!cacheable(response, STATIC_FILES.get(OFFLINE_URL))) {
+        throw new Error('Página offline indisponível para cache.')
+      }
       const cache = await caches.open(SHELL_CACHE)
-      await cache.add(OFFLINE_URL)
-      await self.skipWaiting()
+      await cache.put(OFFLINE_URL, response)
     })(),
   )
 })
 
-self.addEventListener('activate', function (event) {
+self.addEventListener('activate', (event) => {
   event.waitUntil(
-    (async function () {
+    (async () => {
       const keys = await caches.keys()
       await Promise.all(
         keys
-          .filter(function (k) {
-            return k !== SHELL_CACHE && k !== RUNTIME_CACHE
-          })
-          .map(function (k) {
-            return caches.delete(k)
-          }),
+          .filter((key) => key !== SHELL_CACHE && /^borali-(shell|runtime)-/.test(key))
+          .map((key) => caches.delete(key)),
       )
       await self.clients.claim()
     })(),
   )
 })
 
-self.addEventListener('message', function (event) {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
-    self.skipWaiting()
-  }
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting())
 })
 
-self.addEventListener('fetch', function (event) {
-  const request = event.request
-  if (request.method !== 'GET') return
-
+self.addEventListener('fetch', (event) => {
+  const { request } = event
   const url = new URL(request.url)
+  if (
+    request.method !== 'GET' ||
+    url.origin !== self.location.origin ||
+    request.headers.has('Authorization') ||
+    request.headers.has('Cookie') ||
+    /^\/(api|backend)(\/|$)/.test(url.pathname)
+  )
+    return
 
-  // Rotas autenticadas/sensíveis: SEMPRE rede, sem tocar no cache.
-  if (isNeverCache(url)) return
-
-  // 1) Navegação (HTML): network-first, fallback offline.
   if (request.mode === 'navigate') {
     event.respondWith(
-      (async function () {
+      (async () => {
         try {
           return await fetch(request)
-        } catch (err) {
+        } catch {
           const cache = await caches.open(SHELL_CACHE)
-          const cachedShell = (await cache.match(request.url)) || (await cache.match('/index.html'))
-          return cachedShell || (await cache.match(OFFLINE_URL)) || Response.error()
+          return (await cache.match(OFFLINE_URL)) || Response.error()
         }
       })(),
     )
     return
   }
 
-  // 2) Catálogo/lojas/produtos públicos: network-first com fallback cache.
-  if (isPublicPbRead(request, url)) {
-    event.respondWith(
-      (async function () {
-        const cache = await caches.open(RUNTIME_CACHE)
-        try {
-          const fresh = await fetch(request)
-          if (fresh.ok) cache.put(request, fresh.clone())
-          return fresh
-        } catch (err) {
-          const cached = await cache.match(request)
-          return cached || Response.error()
-        }
-      })(),
-    )
-    return
-  }
-
-  // 3) Assets estáticos (mesma origem): cache-first com atualização em background.
-  if (isStaticAsset(url) && url.origin === self.location.origin) {
-    event.respondWith(
-      (async function () {
-        const cache = await caches.open(SHELL_CACHE)
-        const cached = await cache.match(request)
-        const fetchAndCache = fetch(request)
-          .then(function (response) {
-            if (response.ok) cache.put(request, response.clone())
-            return response
-          })
-          .catch(function () {
-            return undefined
-          })
-        return cached || (await fetchAndCache) || Response.error()
-      })(),
-    )
-    return
-  }
-  // Qualquer outra requisição (outra API PB fora da lista, cross-origin etc.):
-  // deixa passar direto pela rede, sem cache.
+  const type = staticType(url.pathname)
+  if (!type || url.search || request.headers.has('Range')) return
+  event.respondWith(
+    (async () => {
+      const cache = await caches.open(SHELL_CACHE)
+      const cached = await cache.match(request)
+      if (cached) return cached
+      const response = await fetch(new Request(request, { credentials: 'omit', redirect: 'error' }))
+      if (cacheable(response, type)) {
+        await cache.put(request, response.clone()).catch(() => {})
+      }
+      return response
+    })(),
+  )
 })
