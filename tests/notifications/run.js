@@ -52,7 +52,7 @@ const pbMock = {
         subscribeCalls++
         if (subscriptions.has(topic)) throw new Error('conexão realtime DUPLICADA!')
         subscriptions.set(topic, cb)
-        return Promise.resolve(() => {
+        return Promise.resolve(async () => {
           unsubscribeCalls++
           subscriptions.delete(topic)
         })
@@ -65,9 +65,11 @@ const pbMock = {
 let serverOrders = []
 let getStoreOrdersCalls = 0
 let getStoreOrdersFail = false
+let pendingSnapshot = null
 const getStoreOrdersMock = async (storeId) => {
   getStoreOrdersCalls++
   if (getStoreOrdersFail) throw new Error('network unreachable (mock)')
+  if (pendingSnapshot) return pendingSnapshot
   return serverOrders.filter((o) => o.store_id === storeId)
 }
 
@@ -145,7 +147,8 @@ globalThis.document = {
   addEventListener: (evt, fn) => addListener(documentListeners, evt, fn),
   removeEventListener: () => {},
 }
-globalThis.navigator = { onLine: true }
+const navigatorMock = { onLine: true }
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: navigatorMock })
 
 // ---------------------------------------------------------------------------
 // Loader do TS do store: transpile em memória + imports substituídos por mocks
@@ -161,19 +164,26 @@ function transpile(source) {
   return out
 }
 
+let activeStore
 function loadStore() {
+  activeStore?.resetNotifications()
+  authChangeListeners.clear()
+  windowListeners.clear()
+  documentListeners.clear()
+  authModel = null
   const source = readFileSync(storePath, 'utf8')
   const js = transpile(source)
   const CJS = { exports: {} }
   // require fake: só os dois imports de runtime do store
   const fakeRequire = (id) => {
-    if (id === '@/lib/pocketbase/client') return { default: pbMock }
+    if (id === '@/lib/pocketbase/client') return pbMock
     if (id === '@/services/orders') return { getStoreOrders: getStoreOrdersMock }
     throw new Error(`require inesperado no store: ${id}`)
   }
   const fn = new Function('exports', 'require', 'module', js)
   fn(CJS.exports, fakeRequire, CJS)
-  return CJS.exports
+  activeStore = CJS.exports
+  return activeStore
 }
 
 // ---------------------------------------------------------------------------
@@ -324,7 +334,7 @@ console.log('\n— Cenário 3: dedupe de som por pedido (re-render e revalidaç�
     assert.equal(mod2.getStoreState().prefs.soundEnabled, true)
     mod2.toggleSoundPref() // desliga e persiste
     assert.equal(JSON.parse(storage.get('borali.merchant.notificationPrefs.v1')).soundEnabled, false)
-    mod2.toggleSoundPref() // religa para os próximos cenários
+
   })
 }
 
@@ -349,6 +359,21 @@ console.log('\n— Cenário 4: primeira carga NÃO toca som nem marca como novo'
     emitOrder(makeOrder('fresh1', 'awaiting_confirmation'))
     assert.ok(mod.getStoreState().unreadIds.includes('fresh1'))
   })
+  await test('snapshot atrasado preserva pedido recebido por realtime', async () => {
+    let resolveSnapshot
+    pendingSnapshot = new Promise((resolve) => { resolveSnapshot = resolve })
+    try {
+      const refresh = mod.refreshStore()
+      emitOrder(makeOrder('during-refresh', 'awaiting_confirmation'))
+      resolveSnapshot(serverOrders)
+      await refresh
+      const state = mod.getStoreState()
+      assert.ok(state.orders.some(({ id }) => id === 'during-refresh'))
+      assert.ok(state.unreadIds.includes('during-refresh'))
+    } finally {
+      pendingSnapshot = null
+    }
+  })
 }
 
 // ===========================================================================
@@ -360,12 +385,12 @@ console.log('\n— Cenário 5: reconexão realtime (online/offline/focus/visibil
   await flushAll()
   assert.equal(mod.getStoreState().connection, 'connected')
   await test('evento offline → connection = disconnected', () => {
-    globalThis.navigator = { onLine: false }
+    navigatorMock.onLine = false
     fire(windowListeners, 'offline')
     assert.equal(mod.getStoreState().connection, 'disconnected')
   })
   await test('evento online → resubscribe → connected', async () => {
-    globalThis.navigator = { onLine: true }
+    navigatorMock.onLine = true
     fire(windowListeners, 'online')
     await flushAll()
     assert.equal(mod.getStoreState().connection, 'connected')
@@ -385,8 +410,14 @@ ecircuito: {
     // recupera: nova tentativa bem-sucedida
     await mod.refreshStore().catch(() => undefined)
     subscribeFailures = 0
-    fire(windowListeners, 'online')
-    await flushAll()
+    const originalNow = Date.now
+    Date.now = () => originalNow() + 60_000 // ultrapassa o intervalo mínimo de reconexão
+    try {
+      fire(windowListeners, 'online')
+      await flushAll()
+    } finally {
+      Date.now = originalNow
+    }
     assert.equal(mod.getStoreState().connection, 'connected')
   })
   await test('getStoreOrders falhando não derruba a fila em memória', async () => {

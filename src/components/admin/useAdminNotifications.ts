@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getAllStoresAdmin, getAllOrdersAdmin } from '@/services/adminApi'
+import { getAllDues } from '@/services/dues'
 import { listStoreApplications } from '@/lib/storeApplicationsMock'
 import { isStoreDemo } from '@/components/admin/AdminReportsPanel'
 import type { Store, Order } from '@/types'
@@ -38,7 +39,7 @@ function isWithinDays(iso: string | undefined, days: number): boolean {
   return Date.now() - t <= days * 86400000
 }
 
-export function useAdminNotifications(): AdminNotificationsState {
+export function useAdminNotifications(enabled: boolean): AdminNotificationsState {
   const [groups, setGroups] = useState<AdminNotificationGroup[]>([])
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
@@ -46,18 +47,20 @@ export function useAdminNotifications(): AdminNotificationsState {
   const refresh = useCallback(() => setTick((v) => v + 1), [])
 
   useEffect(() => {
+    if (!enabled) {
+      setGroups([])
+      setLoading(false)
+      return
+    }
     let cancelled = false
     setLoading(true)
 
     const load = async () => {
-      const [stores, orders] = await Promise.all([
+      const [stores, orders, dues] = await Promise.all([
         getAllStoresAdmin().catch(() => [] as Store[]),
         getAllOrdersAdmin().catch(() => [] as Order[]),
+        getAllDues().catch(() => []),
       ])
-
-      // merchant_dues detalhado: vencidas e a vencer em 7 dias (dados reais).
-      const { getAllDues } = await import('@/services/dues')
-      const dues = await getAllDues().catch(() => [])
 
       if (cancelled) return
 
@@ -65,7 +68,9 @@ export function useAdminNotifications(): AdminNotificationsState {
       const realStoreIds = new Set(realStores.map((s) => s.id))
       const pendingStores = realStores.filter((s) => s.status === 'pending')
       const suspendedStores = realStores.filter((s) => s.status === 'suspended')
-      const awaitingOrders = orders.filter((o) => o.status === 'awaiting_confirmation')
+      const awaitingOrders = orders.filter(
+        (o) => o.status === 'awaiting_confirmation' && realStoreIds.has(o.store_id),
+      )
       const today = new Date().toISOString().slice(0, 10)
       const in7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
 
@@ -165,7 +170,7 @@ export function useAdminNotifications(): AdminNotificationsState {
     return () => {
       cancelled = true
     }
-  }, [tick])
+  }, [enabled, tick])
 
   return { groups, total: groups.reduce((n, g) => n + g.count, 0), loading, refresh }
 }

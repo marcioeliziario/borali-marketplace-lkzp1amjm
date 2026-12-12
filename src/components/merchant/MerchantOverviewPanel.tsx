@@ -15,7 +15,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import type { Order, Product, Store } from '@/types'
+import type { Order, Product } from '@/types'
 import type { StoreWithDues } from '@/types/merchantOverview'
 import { formatBRL } from '@/lib/catalog'
 import { DUES_STATUS_META } from '@/services/dues'
@@ -37,11 +37,10 @@ const fmtDate = (v?: string) => (v ? String(v).slice(0, 10).split('-').reverse()
  * loja, mensalidades da própria loja via getMyStoreDues). Nada simulado.
  */
 export const MerchantOverviewPanel: React.FC<{
-  store: Store | null
+  store: StoreWithDues | null
   products: Product[]
   orders: Order[]
-}> = ({ store: storeBase, products, orders }) => {
-  const store = storeBase as StoreWithDues | null
+}> = ({ store, products, orders }) => {
   const navigate = useNavigate()
   const pendingOrders = useMemo(
     () => orders.filter((o) => PENDING_ORDER_STATUSES.includes(o.status)),

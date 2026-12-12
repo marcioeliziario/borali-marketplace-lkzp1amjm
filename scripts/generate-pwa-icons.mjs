@@ -367,6 +367,7 @@ function render(size, maskable, outFile) {
 }
 
 export function generatePwaIcons() {
+  render(180, true, 'apple-touch-icon.png')
   render(192, false, 'icon-192.png')
   render(512, false, 'icon-512.png')
   // Maskable: o traçado é desenhado escalado ~78% para caber na zona segura

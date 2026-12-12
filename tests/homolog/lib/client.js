@@ -19,7 +19,12 @@ function baseUrl() {
     )
     process.exit(1)
   }
-  return String(url).replace(/\/+$/, '')
+  const parsed = new URL(url)
+  if (parsed.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(parsed.hostname) ||
+      parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) {
+    throw new Error('PB_URL deve apontar para uma origem HTTP num IP de loopback.')
+  }
+  return parsed.origin
 }
 
 function requireAdminEnv() {
@@ -40,6 +45,7 @@ async function request(method, path, { token, adminToken, body } = {}) {
   else if (token) headers.Authorization = 'Bearer ' + token
   const res = await fetch(baseUrl() + path, {
     method,
+    redirect: 'error',
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   })

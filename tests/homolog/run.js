@@ -77,7 +77,7 @@ async function listHistory(adminToken, orderId) {
 async function patchOrderStatus(token, orderId, status, cancelReason) {
   const body = { status }
   if (cancelReason) body.cancel_reason = cancelReason
-  return request('PATCH', '/api/collections/orders/records/' + orderId, { token, body })
+  return request('PATCH', '/backend/v1/borali/orders/' + orderId + '/status', { token, body })
 }
 
 // suite ------------------------------------------------------------------
@@ -168,10 +168,19 @@ async function main() {
   register('C3', 'Idempotência: mesma chave devolve o MESMO pedido (replay)', async () => {
     const res = await createOrder(cust1.token, store.id, TAG + '-C1', [{ product_id: P.A.id, quantity: 2 }])
     const o = res.data && res.data.order
+    const beforeRace = (await getProduct(adminToken, P.A.id)).stock
+    const sendRace = () => createOrder(cust1.token, store.id, TAG + '-C3-race', [
+      { product_id: P.A.id, quantity: 1 },
+    ])
+    const [firstRace, secondRace] = await Promise.all([sendRace(), sendRace()])
+    const afterRace = (await getProduct(adminToken, P.A.id)).stock
+    const sameRaceOrder = firstRace.data?.order?.id && firstRace.data.order.id === secondRace.data?.order?.id
     return {
-      pass: res.status === 200 && o && o.id === orderA1 && res.data.idempotent_replay === true,
-      evidence: 'HTTP ' + res.status + ' | id=' + (o && o.id) + ' (esperado ' + orderA1 +
-        ') idempotent_replay=' + (res.data && res.data.idempotent_replay),
+      pass: res.status === 200 && o && o.id === orderA1 && res.data.idempotent_replay === true &&
+        firstRace.status === 200 && secondRace.status === 200 && sameRaceOrder && afterRace === beforeRace - 1,
+      evidence: 'Replay HTTP ' + res.status + ' | id=' + (o && o.id) + ' | corrida=' +
+        firstRace.status + '/' + secondRace.status + ' mesmo pedido=' + !!sameRaceOrder +
+        ' | estoque A ' + beforeRace + '→' + afterRace,
     }
   })
 
@@ -182,6 +191,7 @@ async function main() {
     const before = (await getProduct(adminToken, P.B.id)).stock // 5
     const res = await createOrder(cust1.token, store.id, TAG + '-C4', [{ product_id: P.B.id, quantity: 1 }])
     const after = (await getProduct(adminToken, P.B.id)).stock
+    const createdOrderId = res.data && res.data.order && res.data.order.id
     const movements = await request(
       'GET',
       '/api/collections/stock_movements/records?filter=(' +
@@ -189,13 +199,24 @@ async function main() {
         ')&perPage=10',
       { adminToken },
     )
-    const lastMv = movements.data && movements.data.items && movements.data.items[0]
-    const pass = res.status === 200 && before === 5 && after === 4 && lastMv && lastMv.delta === -1
+    const orderMovements = movements.data && movements.data.items && movements.data.items
+      .filter((movement) => movement.order_id === createdOrderId)
+      .sort((a, b) => String(b.created).localeCompare(String(a.created)))[0]
+    const orderMovementCount = movements.data && movements.data.items
+      ? movements.data.items.filter((movement) => movement.order_id === createdOrderId).length
+      : 0
+    const genericMovementCount = movements.data && movements.data.items
+      ? movements.data.items.filter((movement) => !movement.order_id && movement.delta === -1 && movement.result_stock === 4).length
+      : 0
+    const pass = res.status === 200 && before === 5 && after === 4 && orderMovements &&
+      orderMovements.delta === -1 && orderMovements.reason === 'Pedido (baixa automática)' &&
+      orderMovementCount === 1 && genericMovementCount === 0
     return {
       pass,
       evidence: 'HTTP ' + res.status + ' | estoque B antes=' + before + ' depois=' + after +
-        ' (esperado 5→4) | última movimentação delta=' + (lastMv && lastMv.delta) +
-        ' reason="' + (lastMv && lastMv.reason) + '"',
+        ' (esperado 5→4) | movimento do pedido delta=' + (orderMovements && orderMovements.delta) +
+        ' reason="' + (orderMovements && orderMovements.reason) + '" | movimentos do pedido=' +
+        orderMovementCount + ' genéricos=' + genericMovementCount,
     }
   })
 
@@ -266,34 +287,33 @@ async function main() {
     const list = await request(
       'GET',
       '/api/collections/orders/records?filter=(' +
-        encodeURIComponent("idempotency_key ~ '" + TAG + "'") +
+        encodeURIComponent("idempotency_key = '" + TAG + "-C1'") +
         ')',
       { token: cust2.token },
     )
     const listTotal = list.data && list.data.totalItems
     const one = await request('GET', '/api/collections/orders/records/' + orderA1, { token: cust2.token })
 
-    // pedido de outro lojista (loja inexistente para o lojista sob teste)
+    // pedido de outro lojista: cria uma segunda loja sintética real e tenta
+    // alterar o pedido com o token do primeiro lojista.
     const r1 = await patchOrderStatus(merch.token, orderA1, 'confirmed') // lojista é dono da loja → permitido
-    // lojista tenta PATCH em pedido alheio: usa um id falso plausível p/ não depender de 2ª loja
-    const otherOwner = await request(
-      'GET',
-      '/api/collections/orders/records?filter=(' +
-        encodeURIComponent("store_id != '" + store.id + "'") +
-        ')&perPage=1',
-      { adminToken },
-    )
-    const otherOrder = otherOwner.data && otherOwner.data.items && otherOwner.data.items[0]
-    const foreign = otherOrder
-      ? await patchOrderStatus(merch.token, otherOrder.id, 'confirmed')
-      : { status: 'n/a — nenhum pedido de outra loja no banco local' }
-
+    const other = await fixtures.setup(adminToken, TAG + '-other')
+    const foreignCreate = await createOrder(cust1.token, other.store.id, TAG + '-C7', [
+      { product_id: other.products.A.id, quantity: 1 },
+    ])
+    const foreignId = foreignCreate.data?.order?.id
+    if (!foreignId) return { pass: false, evidence: 'pedido da segunda loja falhou: HTTP ' + foreignCreate.status }
+    const foreign = await patchOrderStatus(merch.token, foreignId, 'confirmed')
+    const foreignRead = await request('GET', '/api/collections/orders/records/' + foreignId, { token: merch.token })
+    const replay = await createOrder(cust2.token, store.id, TAG + '-C1', [{ product_id: P.A.id, quantity: 2 }])
+    const denied = (status) => status === 403 || status === 404
     return {
-      pass: list.status === 200 && listTotal === 0 && (one.status === 404 || one.status === 403) && r1.status === 200,
+      pass: list.status === 200 && listTotal === 0 && (one.status === 404 || one.status === 403) &&
+        r1.status === 200 && denied(foreign.status) && denied(foreignRead.status) && replay.status === 403,
       evidence:
-        'lista do cliente B: totalItems=' + listTotal + ' (esperado 0) | GET pedido alheio: HTTP ' +
-        one.status + ' (esperado 403/404) | PATCH do lojista no próprio pedido: HTTP ' + r1.status +
-        (otherOrder ? ' | PATCH em pedido de OUTRA loja: HTTP ' + foreign.status : ' | ' + foreign.status),
+        'lista do cliente B: totalItems=' + listTotal + ' | GET pedido alheio=' + one.status +
+        ' | replay de chave alheia=' + replay.status + ' | PATCH próprio=' + r1.status +
+        ' | PATCH outra loja=' + foreign.status + ' | GET outra loja=' + foreignRead.status,
     }
   })
 
@@ -333,15 +353,34 @@ async function main() {
     })
     // cliente tentando mudar status (updateRule permite só staff; cliente só cancela)
     const patch = await patchOrderStatus(cust2.token, orderA1, 'delivered')
+    const merchantCreate = await createOrder(
+      merch.token,
+      store.id,
+      TAG + '-C9-merchant-create',
+      [{ product_id: P.A.id, quantity: 1 }],
+    )
+    const oversizedIdempotency = await createOrder(
+      cust1.token,
+      store.id,
+      TAG + '-'.padEnd(101, 'x'),
+      [{ product_id: P.A.id, quantity: 1 }],
+    )
     // anônimo tentando a rota oficial
     const anon = await request('POST', '/backend/v1/borali/orders', {
       body: { store_id: store.id, idempotency_key: TAG + '-anon', items: [{ product_id: P.A.id, quantity: 1 }] },
     })
     return {
-      pass: direct.status >= 400 && patch.status >= 400 && (anon.status === 401 || anon.status === 403),
+      pass:
+        direct.status >= 400 &&
+        patch.status >= 400 &&
+        merchantCreate.status === 403 &&
+        oversizedIdempotency.status === 400 &&
+        (anon.status === 401 || anon.status === 403),
       evidence:
         'POST direto na coleção: HTTP ' + direct.status + ' (esperado 403) | PATCH status pelo cliente: HTTP ' +
-        patch.status + ' (esperado 403/404) | rota oficial sem login: HTTP ' + anon.status + ' (esperado 401)',
+        patch.status + ' (esperado 403/404) | criação pela rota com token merchant: HTTP ' + merchantCreate.status +
+        ' (esperado 403) | chave >100 caracteres: HTTP ' + oversizedIdempotency.status +
+        ' (esperado 400) | rota oficial sem login: HTTP ' + anon.status + ' (esperado 401)',
     }
   })
 
@@ -355,9 +394,9 @@ async function main() {
       amount: 50,
       due_date: '2099-02-15 00:00:00.000Z',
     })
-    const blocked = await createOrder(cust1.token, store.id, TAG + '-C10a', [{ product_id: P.C.id, quantity: 1 }])
+    const blocked = await createOrder(cust1.token, store.id, TAG + '-C10a', [{ product_id: P.A.id, quantity: 1 }])
     await fixtures.patchDue(adminToken, due.id, { status: 'paga', paid_at: '2099-02-20 00:00:00.000Z' })
-    const paid = await createOrder(cust1.token, store.id, TAG + '-C10b', [{ product_id: P.C.id, quantity: 1 }])
+    const paid = await createOrder(cust1.token, store.id, TAG + '-C10b', [{ product_id: P.A.id, quantity: 1 }])
     await request('DELETE', '/api/collections/merchant_dues/records/' + due.id, { adminToken })
     return {
       pass: blocked.status === 403 && paid.status === 200,
@@ -370,9 +409,12 @@ async function main() {
   // 11) carência de três dias (fuso America/Santarem — comportamento do hook)
   // ---------------------------------------------------------------------
   const hoje = () => {
-    // "hoje" no fuso comercial America/Santarem (o hook usa esse fuso;
-    // a suíte valida o comportamento, não reimplementa o cálculo)
-    const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Santarem' }))
+    // "hoje" no fuso comercial America/Santarem. A conversão por
+    // toLocaleString() depende do tzdata/offset local do processo e pode
+    // atravessar a meia-noite em execuções próximas de 00:00 UTC. O contrato
+    // comercial do hook é UTC-3, então derivamos a data diretamente desse
+    // relógio para manter C11 determinístico.
+    const now = new Date(Date.now() - 3 * 3600000)
     return {
       ymd: (d) => d.toISOString().slice(0, 10),
       minusDays: (n) => new Date(now.getTime() - n * 86400000),
@@ -384,11 +426,11 @@ async function main() {
     const dueDate = d.ymd(d.minusDays(2)) + ' 12:00:00.000Z'
     const due = await fixtures.createDue(adminToken, store.id, {
       reference_month: '2099-03',
-      status: 'pendente',
+      status: 'a_pagar',
       amount: 50,
       due_date: dueDate,
     })
-    const res = await createOrder(cust1.token, store.id, TAG + '-C11a', [{ product_id: P.C.id, quantity: 1 }])
+    const res = await createOrder(cust1.token, store.id, TAG + '-C11a', [{ product_id: P.A.id, quantity: 1 }])
     await request('DELETE', '/api/collections/merchant_dues/records/' + due.id, { adminToken })
     return {
       pass: res.status === 200,
@@ -401,16 +443,33 @@ async function main() {
     const dueDate = d.ymd(d.minusDays(4)) + ' 12:00:00.000Z'
     const due = await fixtures.createDue(adminToken, store.id, {
       reference_month: '2099-04',
-      status: 'pendente',
+      status: 'a_pagar',
       amount: 50,
       due_date: dueDate,
     })
-    const res = await createOrder(cust1.token, store.id, TAG + '-C11b', [{ product_id: P.C.id, quantity: 1 }])
+    const res = await createOrder(cust1.token, store.id, TAG + '-C11b', [{ product_id: P.A.id, quantity: 1 }])
     await request('DELETE', '/api/collections/merchant_dues/records/' + due.id, { adminToken })
     return {
       pass: res.status === 403,
       evidence: 'due_date=' + dueDate + ' (vencida há 4 dias, fora da carência de 3) → HTTP ' + res.status +
         ' "' + res.error + '"',
+    }
+  })
+
+  register('C11c', 'Mensalidade isenta vencida não bloqueia a loja', async () => {
+    const dueDate = d.ymd(d.minusDays(10)) + ' 12:00:00.000Z'
+    const due = await fixtures.createDue(adminToken, store.id, {
+      reference_month: '2099-05',
+      status: 'a_pagar',
+      is_exempt: true,
+      amount: 50,
+      due_date: dueDate,
+    })
+    const res = await createOrder(cust1.token, store.id, TAG + '-C11c', [{ product_id: P.A.id, quantity: 1 }])
+    await request('DELETE', '/api/collections/merchant_dues/records/' + due.id, { adminToken })
+    return {
+      pass: res.status === 200,
+      evidence: 'is_exempt=true, due_date=' + dueDate + ' (vencida há 10 dias) → HTTP ' + res.status,
     }
   })
 
@@ -453,14 +512,123 @@ async function main() {
   })
 
   // ---------------------------------------------------------------------
+  // 13) rollback integral de pedido com múltiplos itens
+  // ---------------------------------------------------------------------
+  register('C13', 'Rollback: falha no segundo item não baixa o primeiro', async () => {
+    const beforeA = (await getProduct(adminToken, P.A.id)).stock
+    const beforeB = (await getProduct(adminToken, P.B.id)).stock
+    const idem = TAG + '-C13-rollback'
+    const res = await createOrder(cust1.token, store.id, idem, [
+      { product_id: P.A.id, quantity: 1 },
+      { product_id: P.B.id, quantity: 999 },
+    ])
+    const afterA = (await getProduct(adminToken, P.A.id)).stock
+    const afterB = (await getProduct(adminToken, P.B.id)).stock
+    const orders = await request(
+      'GET',
+      '/api/collections/orders/records?filter=' + encodeURIComponent("idempotency_key = '" + idem + "'"),
+      { adminToken },
+    )
+    const created = orders.data?.totalItems || 0
+    return {
+      pass: res.status >= 400 && beforeA === afterA && beforeB === afterB && created === 0,
+      evidence:
+        'HTTP ' + res.status + ' | estoque A ' + beforeA + '→' + afterA + ', B ' + beforeB + '→' + afterB +
+        ' | pedidos com a chave=' + created + ' (esperado 0)',
+    }
+  })
+
+  // ---------------------------------------------------------------------
+  // 14) corrida de cancelamento: uma restauração e um histórico
+  // ---------------------------------------------------------------------
+  register('C14', 'Cancelamento concorrente: restaura uma vez e grava uma transição', async () => {
+    const before = (await getProduct(adminToken, P.B.id)).stock
+    const res = await createOrder(cust1.token, store.id, TAG + '-C14', [{ product_id: P.B.id, quantity: 1 }])
+    const orderId = res.data?.order?.id
+    if (!orderId) return { pass: false, evidence: 'criação HTTP=' + res.status }
+    const afterCreate = (await getProduct(adminToken, P.B.id)).stock
+    await patchOrderStatus(merch.token, orderId, 'confirmed')
+    const cancel = (reason) => patchOrderStatus(merch.token, orderId, 'cancelled', reason)
+    const [first, second] = await Promise.all([cancel('[HMLG] corrida 1'), cancel('[HMLG] corrida 2')])
+    const afterCancel = (await getProduct(adminToken, P.B.id)).stock
+    const movements = await request(
+      'GET',
+      '/api/collections/stock_movements/records?filter=' + encodeURIComponent(
+        "order_id = '" + orderId + "' && reason = 'Pedido cancelado (restauração)'",
+      ) + '&perPage=50',
+      { adminToken },
+    )
+    const history = await listHistory(adminToken, orderId)
+    const cancelledHistory = history.filter((h) => h.to_status === 'cancelled')
+    const persisted = await getOrder(adminToken, orderId)
+    const oneResponseMayLoseRace = first.status === 200 || second.status === 200
+    return {
+      pass:
+        res.status === 200 && afterCreate === before - 1 && afterCancel === before &&
+        oneResponseMayLoseRace && (first.status < 500 && second.status < 500) &&
+        (movements.data?.totalItems || 0) === 1 && cancelledHistory.length === 1 &&
+        persisted.status === 'cancelled' && persisted.stock_restored === true,
+      evidence:
+        'criação=' + res.status + ' | cancelamentos=' + first.status + '/' + second.status +
+        ' | estoque ' + before + '→' + afterCreate + '→' + afterCancel +
+        ' | restaurações=' + (movements.data?.totalItems || 0) +
+        ' | históricos cancelled=' + cancelledHistory.length,
+    }
+  })
+
+  // ---------------------------------------------------------------------
+  // 15) ajuste manual concorrente de estoque
+  // ---------------------------------------------------------------------
+  register('C15', 'Ajuste manual concorrente: nenhum incremento é perdido', async () => {
+    const before = (await getProduct(adminToken, P.A.id)).stock
+    const adjust = () => request('POST', '/backend/v1/borali/stock/adjust', {
+      token: merch.token,
+      body: { product_id: P.A.id, delta: 1, reason: '[HMLG] entrada concorrente' },
+    })
+    const responses = await Promise.all([adjust(), adjust(), adjust(), adjust(), adjust()])
+    const after = (await getProduct(adminToken, P.A.id)).stock
+    const movements = await request(
+      'GET',
+      '/api/collections/stock_movements/records?filter=' + encodeURIComponent(
+        "product_id = '" + P.A.id + "' && reason = '[HMLG] entrada concorrente'",
+      ) + '&perPage=50',
+      { adminToken },
+    )
+    const count = movements.data?.totalItems || 0
+    return {
+      pass: responses.every((response) => response.status === 200) && after === before + 5 && count === 5,
+      evidence: 'respostas=' + responses.map((response) => response.status).join('/') +
+        ' | estoque A ' + before + '→' + after + ' | movimentos=' + count,
+    }
+  })
+
+  // ---------------------------------------------------------------------
   const allPass = await runAll()
 
   // teardown (sempre roda, PASS ou FAIL) --------------------------------
-  try {
-    await fixtures.cleanup(adminToken, TAG)
-    console.log('teardown: fixtures HMLG removidos (cleanup verificável).')
-  } catch (err) {
-    console.error('teardown FALHOU — remova manualmente os registros com prefixo hmlgext-' + TAG + ':', err.message)
+  // C7 cria uma segunda loja com o sufixo "-other". Faça a limpeza de cada
+  // namespace explicitamente para que um teardown interrompido não deixe os
+  // fixtures da loja estrangeira no PocketBase descartável.
+  const teardownTags = [TAG, TAG + '-other']
+  const teardownErrors = []
+  for (const teardownTag of teardownTags) {
+    try {
+      await fixtures.cleanup(adminToken, teardownTag)
+      console.log('teardown: fixtures HMLG removidos para ' + teardownTag + '.')
+    } catch (err) {
+      teardownErrors.push({ tag: teardownTag, message: err && err.message ? err.message : String(err) })
+    }
+  }
+  if (teardownErrors.length) {
+    for (const failure of teardownErrors) {
+      console.error(
+        'teardown FALHOU — remova manualmente os registros com prefixo hmlgext-' +
+          failure.tag + ':',
+        failure.message,
+      )
+    }
+  } else {
+    console.log('teardown: todos os namespaces HMLG removidos (cleanup verificável).')
   }
 
   process.exit(allPass ? 0 : 1)

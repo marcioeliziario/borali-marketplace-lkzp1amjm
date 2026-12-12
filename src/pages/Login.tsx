@@ -26,6 +26,8 @@ export const Login: React.FC = () => {
   const { login, user } = useAuth()
 
   const queryParams = new URLSearchParams(location.search)
+  const next = queryParams.get('next')
+  const customerDestination = next && /^\/[a-z0-9-]+\/checkout$/.test(next) ? next : '/obidos'
   const defaultTab = queryParams.get('tab') === 'register' ? 'register' : 'login'
 
   const [activeTab, setActiveTab] = useState(defaultTab)
@@ -80,7 +82,7 @@ export const Login: React.FC = () => {
       } else if (currentUser?.role === 'merchant') {
         navigate('/painel-lojista')
       } else {
-        navigate('/obidos')
+        navigate(customerDestination)
       }
     } else {
       setError(res.error || 'Credenciais inválidas.')
@@ -120,7 +122,7 @@ export const Login: React.FC = () => {
       // Login automático
       await login(regEmail, regPassword)
       setTimeout(() => {
-        navigate('/obidos')
+        navigate(customerDestination)
       }, 1500)
     } catch (err: any) {
       setIsLoading(false)

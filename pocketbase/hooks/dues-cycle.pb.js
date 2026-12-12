@@ -73,7 +73,7 @@ cronAdd('borali-dues-cycle', '12 6 * * *', () => {
 
       const dueStr = toDateStr(rec.get('due_date'))
       if (!dueStr) continue
-      const diff = daysBetween(todayStr, dueStr) // >0 futuro; 0 hoje; <0 passado
+      const diff = daysBetween(dueStr, todayStr) // >0 futuro; 0 hoje; <0 passado
 
       let next = before
       if (diff >= 0) {
@@ -124,7 +124,7 @@ cronAdd('borali-dues-cycle', '12 6 * * *', () => {
 // ---------------------------------------------------------------------------
 
 onRecordCreateRequest((e) => {
-  const info = e.requestInfo // PROPRIEDADE, não função
+  const info = e.requestInfo() // MÉTODO do RequestEvent (PB v0.36+)
   const body = (info && info.body) || {}
   const storeId = body.store_id || ''
   if (!storeId) {
@@ -136,13 +136,31 @@ onRecordCreateRequest((e) => {
   try {
     const recs = $app.findRecordsByFilter(
       'merchant_dues',
-      "store_id = {:sid} && status = 'bloqueada'",
+      "store_id = '" + String(storeId).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'",
       '',
-      1,
       0,
-      { sid: storeId },
+      0,
+      null,
     )
-    blocked = recs && recs.length > 0
+    const commercialDay = (value) => {
+      const ms = value instanceof Date ? value.getTime() : new Date(value).getTime()
+      return Number.isFinite(ms) ? new Date(ms - 3 * 3600 * 1000).toISOString().slice(0, 10) : ''
+    }
+    const today = commercialDay(Date.now())
+    const dayNumber = (s) => new Date(s + 'T00:00:00Z').getTime()
+    for (const due of recs || []) {
+      const status = due.getString('status')
+      if (due.getBool('is_exempt') || status === 'paga' || status === 'isenta') continue
+      if (status === 'bloqueada') {
+        blocked = true
+        break
+      }
+      const dueDay = commercialDay(due.get('due_date'))
+      if (dueDay && today && dayNumber(today) - dayNumber(dueDay) >= 4 * 86400000) {
+        blocked = true
+        break
+      }
+    }
   } catch (err) {
     // Falha ao consultar: não bloqueia (não derruba o comércio por erro nosso)
     console.log('dues-cycle storeHasBlockedDues erro: ' + err)
@@ -165,11 +183,12 @@ onRecordCreateRequest((e) => {
 // ---------------------------------------------------------------------------
 
 onRecordUpdateRequest((e) => {
-  const info = e.requestInfo // PROPRIEDADE, não função
-  const auth = (info && info.auth) || null
+  const info = e.requestInfo() // MÉTODO do RequestEvent (PB v0.36+)
+  const auth = e.auth || (info && info.auth) || null
   const role = auth ? auth.getString('role') : ''
+  const isSuperuser = typeof e.hasSuperuserAuth === 'function' && e.hasSuperuserAuth()
 
-  if (role !== 'admin') {
+  if (role !== 'admin' && !isSuperuser) {
     return e.json(403, { code: 403, message: 'Apenas admin altera mensalidades.' })
   }
 
@@ -226,8 +245,8 @@ onRecordUpdateRequest((e) => {
 // ---------------------------------------------------------------------------
 
 onRecordCreateRequest((e) => {
-  const info = e.requestInfo // PROPRIEDADE, não função
-  const auth = (info && info.auth) || null
+  const info = e.requestInfo() // MÉTODO do RequestEvent (PB v0.36+)
+  const auth = e.auth || (info && info.auth) || null
 
   const toDateStr = (v) => {
     if (!v) return ''

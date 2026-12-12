@@ -6,6 +6,7 @@ import {
   ClipboardList,
   BarChart3,
   Receipt,
+  CreditCard,
   ShoppingCart,
   Tags,
   MapPin,
@@ -49,6 +50,11 @@ const NAV_MAIN: NavItem[] = [
   },
   { to: '/admin/relatorios', label: 'Relatórios', icon: <BarChart3 className="w-4 h-4" /> },
   { to: '/admin/mensalidades', label: 'Mensalidades', icon: <Receipt className="w-4 h-4" /> },
+  {
+    to: '/admin/gestao-mensalidades',
+    label: 'Gestão de mensalidades',
+    icon: <CreditCard className="w-4 h-4" />,
+  },
   { to: '/admin/pedidos', label: 'Pedidos', icon: <ShoppingCart className="w-4 h-4" /> },
 ]
 
@@ -73,13 +79,13 @@ interface AdminShellProps {
 }
 
 export const AdminShell: React.FC<AdminShellProps> = ({ children }) => {
-  const { user, logout, isLoading } = useAuth()
+  const { user, logout, isLoading, isAdmin } = useAuth()
   const navigate = useNavigate()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
-  const notifications = useAdminNotifications()
+  const notifications = useAdminNotifications(!isLoading && !!user && isAdmin)
 
   // Fecha a gaveta ao trocar de seção e ao voltar para desktop.
   useEffect(() => {
@@ -89,6 +95,13 @@ export const AdminShell: React.FC<AdminShellProps> = ({ children }) => {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
+
+  // A rota do shell fica fora do Layout do marketplace, então a proteção
+  // precisa existir aqui. Sem ela, visitantes e lojistas poderiam renderizar
+  // a central administrativa antes de qualquer regra do painel.
+  useEffect(() => {
+    if (!isLoading && (!user || !isAdmin)) navigate('/login', { replace: true })
+  }, [isLoading, isAdmin, user, navigate])
 
   const handleLogout = () => {
     logout()
@@ -175,7 +188,9 @@ export const AdminShell: React.FC<AdminShellProps> = ({ children }) => {
     </div>
   )
 
-  const name = user?.name || user?.email.split('@')[0] || 'Administrador'
+  if (isLoading || !user || !isAdmin) return null
+
+  const name = user.name || user.email.split('@')[0] || 'Administrador'
   const email = user?.email || ''
 
   return (

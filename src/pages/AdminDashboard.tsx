@@ -14,8 +14,6 @@ import {
   Building2,
   Tag,
   History,
-  Bell,
-  CalendarClock,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -218,9 +216,15 @@ export const AdminDashboard: React.FC = () => {
   /** Última execução REAL do ciclo diário de mensalidades (audit_log). */
   const lastDuesCronLog = useMemo(() => {
     return (
-      auditRows.find(
-        (r) => r.action === 'dues.cycle' || r.action === 'dues_cycle' || r.action === 'cron.dues',
-      ) ?? null
+      auditRows
+        .filter(
+          (r) =>
+            r.action === 'dues.cycle.daily' ||
+            r.action === 'dues.cycle' ||
+            r.action === 'dues_cycle' ||
+            r.action === 'cron.dues',
+        )
+        .sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0] ?? null
     )
   }, [auditRows])
 
@@ -468,10 +472,7 @@ export const AdminDashboard: React.FC = () => {
     const entries = React.useMemo(() => {
       if (!store) return []
       return auditRows
-        .filter(
-          (r) =>
-            r.record_id === store.id || (r.collection === 'stores' && r.record_id === store.id),
-        )
+        .filter((r) => r.resource_id === store.id && r.resource === 'stores')
         .sort((a, b) => (a.created < b.created ? 1 : -1))
         .slice(0, 50)
     }, [store, auditRows])
@@ -506,7 +507,7 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                   <p className="text-[11px] text-slate-500">
                     {r.user_email || r.user_id || 'sistema'}
-                    {r.role ? ` • ${r.role}` : ''}
+                    {r.user_role ? ` • ${r.user_role}` : ''}
                   </p>
                 </li>
               ))}
