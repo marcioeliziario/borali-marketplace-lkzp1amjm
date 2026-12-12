@@ -1,14 +1,53 @@
-# borali | Asaas direto no PocketBase
-Homologação isolada, um vínculo sintético por instância. Não usa MJ Digital Pay. Não habilitar no ambiente real. A tela fica desligada sem VITE_ASAAS_SANDBOX=true. A flag é pública e não autoriza nada no servidor.
+# Borali | Assinatura mensal de lojistas no Asaas Sandbox
 
-## Instalação em cópia descartável
-1. Revisar a migração nova em pocketbase/migrations e carregar o hook asaas_sandbox.pb.js no diretório de hooks do PocketBase. Não aplicar a árvore inteira de migrações sobre bases existentes. A coleção asaas_sandbox tem regras de API fechadas.
-2. Usar apenas o cliente fictício TESTE Borali Loja 001, com notificações desligadas. Provisionar no servidor BORALI_ASAAS_MODE=sandbox, BORALI_ASAAS_SUBJECT (ID da loja vinculada ao lojista autenticado), BORALI_ASAAS_CUSTOMER (cus_ da API, não o ID numérico do painel). BORALI_ASAAS_PRICE_CENTS deve ficar ausente até aprovação do valor. Para criar, cadastrar mensalidade do mês atual com valor correspondente e vencimento não passado. A baixa usa merchant_dues e não altera cadastro, isenções ou pedidos.
-3. Injetar BORALI_ASAAS_KEY de homologação e BORALI_ASAAS_WEBHOOK_TOKEN independente e aleatório de 32 a 255 caracteres pelo cofre do backend. Nunca expor em variáveis VITE, arquivos de configuração versionados ou logs. A chave Asaas tem acesso amplo. Usar chaves e tokens separados por aplicativo. Os grupos não isolam as permissões do provedor.
-4. Somente após autorização de publicação, configurar webhook HTTPS sequencial para /backend/v1/asaas/borali/webhook com token no header asaas-access-token. Selecionar PAYMENT_CREATED, PAYMENT_UPDATED, PAYMENT_CONFIRMED, PAYMENT_RECEIVED, PAYMENT_OVERDUE, PAYMENT_DELETED, PAYMENT_REFUNDED, PAYMENT_PARTIALLY_REFUNDED, PAYMENT_CHARGEBACK_REQUESTED e SUBSCRIPTION_CREATED, SUBSCRIPTION_UPDATED, SUBSCRIPTION_INACTIVATED, SUBSCRIPTION_DELETED. A rota ignora assinaturas alheias. O evento solicita releitura no Asaas. Não é prova de pagamento.
-5. Acessar Painel do lojista > Mensalidade com usuário de teste. POST no mesmo prefixo com sufixo status lê o registro local, sync concilia e subscribe reserva a criação mensal via cartão, no máximo duas cobranças de teste. Usar apenas cartão de teste na fatura hospedada. Se houver timeout durante criação, consultar novamente. Só remover reserva após verificar ausência no Asaas. Não há exclusão automática.
-6. Testar com POCKETBASE_BIN apontando para PocketBase 0.36.0 e executar python3 tools/asaas/runtime.py. O teste cria diretório temporário, credenciais fictícias e provedor local HTTP, sem usar chaves do servidor. Usa uma estrutura mínima, não todas as regras da aplicação.
+O PR #6 incorpora a consolidação v0.0.87 do PR #4. Substitui o vínculo único e o teto de duas cobranças pelo cadastro por loja e ciclo mensal sem limite artificial. Cobrança direta da plataforma ao lojista. Nenhum split ou comissão sobre vendas. A integração futura com MJ Digital Pay fica fora desta etapa. O checkout de compras do marketplace continua com o bloqueio da candidata técnica.
 
-## Limites e reversão
-O histórico é uma projeção com os últimos 100 IDs de evento. A conciliação recusa paginação incompleta e valores ou vínculos divergentes. Atrasos aparecem na consulta. Estornos e disputas vão para análise manual, sem revogação automática. Suspensão e cancelamento são feitos pelo painel do Sandbox. Não há captura direta de cartão, checkout Pix, renovação ilimitada ou liberação comercial. A emissão da fatura não garante autorização de débito futuro. A entrega é síncrona. Antes de escalar, implementar fila persistente, auditoria, reconciliação periódica e vínculos por cliente.
-Para reverter, suspender o webhook de teste e a assinatura no Sandbox, desligar as duas flags e preservar os registros de conciliação.
+## Ambiente isolado
+
+1. Use PocketBase 0.36.0 descartável, banco novo, frontend separado e somente identidades de teste. Para a árvore completa use as migrações desta branch, incluindo 0014_asaas_sandbox e 0021_asaas_stores, e todos os arquivos de pocketbase/hooks, inclusive borali-access.js. O segundo 0014 tem nome distinto e trata pedidos. Não reaplique migrações históricas sobre uma base existente. Para uma cópia do PR anterior, confira o ledger, faça backup recuperável e aplique somente o que estiver pendente. A 0021 mantém os vínculos e os IDs de evento já registrados.
+2. Use uma conta Asaas Sandbox dedicada ao Borali. Conceda leitura e escrita de clientes e assinaturas e leitura de cobranças. Mantenha a saída de rede do processo restrita por política de rede ao destino HTTPS api-sandbox.asaas.com na porta 443, com TLS validado. O JSVM segue redirecionamentos e não implementa bloqueio nativo por requisição. Não use uma instância com saída irrestrita ou acesso a outros ambientes. Configure o webhook exclusivamente em HTTPS no backend de teste.
+3. Configure as variáveis abaixo no servidor. Revise a existência de documentos e preço antes de habilitar o modo, que aplica a restrição comercial a todas as lojas da instância. A chave deve ser de homologação. Nunca envie chave ou documento ao navegador. A configuração anterior por SUBJECT, CUSTOMER e SUBSCRIPTION não é necessária. Se havia uma reserva antiga, confira o vínculo persistido e sincronize antes de criar outra.
+4. No frontend copie .env.example para .env.local, defina VITE_POCKETBASE_URL para a instância isolada e VITE_ASAAS_SANDBOX=true. Recompile com pnpm build. Apenas as duas variáveis públicas pertencem ao frontend. Desligar a interface não desativa o backend.
+
+| Variável de servidor | Configuração |
+|---|---|
+| BORALI_ASAAS_MODE | sandbox habilita a integração. Ausente desliga as rotas e preserva a política manual. |
+| BORALI_ASAAS_KEY | Chave de API Sandbox no cofre. O servidor exige o prefixo de homologação. |
+| BORALI_ASAAS_WEBHOOK_TOKEN | Segredo aleatório independente, de 32 a 255 caracteres, idêntico ao token de autenticação do webhook. |
+| BORALI_ASAAS_PRICE_CENTS | Inteiro positivo em centavos. Sem valor padrão. Sem aprovação, deixe ausente. O cadastro de assinatura fica bloqueado. Contratos existentes conservam o valor contratado. |
+| BORALI_ASAAS_TEST_DOCUMENTS | Objeto JSON privado que associa o ID de cada loja a uma string de CPF ou CNPJ fictício aceito no Sandbox, com 11 ou 14 dígitos. Não usar dados reais. |
+
+## Operação e aceite
+
+1. Cadastre duas lojas de teste aprovadas e ativas. Vincule cada conta merchant pelo campo users.store_id. No painel administrativo, em /admin/gestao-mensalidades, cadastre a primeira mensalidade em aberto do mês corrente, com vencimento não passado e valor igual ao parâmetro aprovado. Não substitua isenções ou baixas manuais.
+2. No Asaas Sandbox cadastre entrega sequencial em /backend/v1/asaas/borali/webhook na origem HTTPS isolada, com o token no cabeçalho asaas-access-token. Assine SUBSCRIPTION_CREATED, SUBSCRIPTION_UPDATED, SUBSCRIPTION_INACTIVATED, SUBSCRIPTION_DELETED, PAYMENT_CREATED, PAYMENT_UPDATED, PAYMENT_CONFIRMED, PAYMENT_RECEIVED, PAYMENT_OVERDUE, PAYMENT_DELETED, PAYMENT_RESTORED, PAYMENT_REFUNDED, PAYMENT_PARTIALLY_REFUNDED, PAYMENT_REFUND_IN_PROGRESS, PAYMENT_CREDIT_CARD_CAPTURE_REFUSED, PAYMENT_CHARGEBACK_REQUESTED, PAYMENT_CHARGEBACK_DISPUTE e PAYMENT_AWAITING_CHARGEBACK_REVERSAL.
+3. No painel do lojista escolha **Assinar no Sandbox**. O servidor localiza ou cria um cliente com notificações desativadas e referência externa borali seguida do ID da loja, separados por dois-pontos. Depois cria uma assinatura MONTHLY com CREDIT_CARD. Confira a fatura hospedada e use somente cartão de teste do Asaas. A geração da fatura não confirma pagamento nem comprova o débito automático do ciclo seguinte.
+4. Confira o pagamento pela entrega do evento e por **Consultar Asaas**. A rota autenticada usa o vínculo da conta. Só o admin seleciona outra loja. Eventos exigem token e ID, provocam releitura da assinatura e das cobranças paginadas e são gravados uma vez por ID na mesma transação da baixa. Eventos alheios são ignorados. Reenvie eventos fora de ordem e duplicados. Confira que outra loja não obtém acesso, faturas ou permissões de alteração.
+5. Apenas CONFIRMED e RECEIVED baixam a competência conciliada. O primeiro pagamento libera a operação. Na renovação, a competência anterior paga mantém o acesso até o vencimento e nos três dias completos seguintes, conforme a migração 0011 e o ciclo de mensalidades em America/Santarem. No quarto dia o servidor bloqueia novos pedidos e alterações de catálogo, estoque e configurações da loja. A edição volta após a regularização. O painel, a consulta financeira e a conclusão dos pedidos anteriores permanecem disponíveis. Aprovação administrativa, isenção e baixa manual sem vínculo continuam independentes.
+6. **Cancelar recorrência** coloca a assinatura em INACTIVE e restringe imediatamente a operação na candidata. Não cancela faturas emitidas nem estorna valores. Esta regra de acesso no cancelamento precisa de aceite comercial. Para reativar, cadastre uma mensalidade em aberto com o próximo vencimento válido ainda sem cobrança emitida e escolha **Reativar assinatura**. A solicitação envia ACTIVE e nextDueDate e mantém a verificação de pagamento. Assinatura excluída no provedor exige revisão administrativa.
+7. Estornos, disputas, baixa manual conflitante ou perda de confirmação exigem revisão. Não se apaga a baixa histórica. Se houver erro de comunicação, sincronize pela referência externa. Reservas de criação sem correspondência comprovada ficam retidas para investigação, sem repetir POST às cegas. Verifique no provedor antes de qualquer reparo. Erros temporários de webhook retornam falha para nova entrega. Monitore a fila no Sandbox e sincronize manualmente se necessário. A conciliação é síncrona, com timeout de 8 s por chamada e até dez páginas por consulta, recusando resultados incompletos.
+
+## Verificação reproduzível
+
+Na raiz da candidata com Node 24, pnpm, Python 3, Chromium e o executável oficial do PocketBase 0.36.0, execute
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test
+pnpm exec tsc -b --force
+pnpm lint
+VITE_POCKETBASE_URL=http://127.0.0.1:8090 VITE_ASAAS_SANDBOX=true pnpm build
+TEST_BROWSER=1 POCKETBASE_BIN=/caminho/pocketbase pnpm test:asaas
+```
+
+O teste cria banco temporário, porta local, dados sintéticos e provedor HTTP simulado. O modo de navegador usa a porta 14176 e CHROMIUM_PATH, por padrão /usr/bin/chromium. Para a regressão geral de pedidos siga [a suíte HTTP](../../tests/homolog/README.md) em outro banco descartável, com o modo Asaas desligado.
+
+## Reversão e limites
+
+Interrompa as recorrências de teste no Sandbox, confira as faturas abertas e só então suspenda o webhook e desligue as flags. Preserve o banco, os vínculos e o histórico de eventos. Não reverta a migração apagando coleções. A remoção do .env da árvore atual não altera o histórico Git. Revise e rotacione valores anteriores se forem válidos.
+
+O teste local não comprova a entrega externa HTTPS, a configuração da conta nem a autorização do cartão no Sandbox. Mantenha a candidata fora de produção até completar esse aceite e revisar o transporte de saída.
+
+## Referências oficiais
+
+[Clientes](https://docs.asaas.com/reference/criar-novo-cliente) · [Assinaturas](https://docs.asaas.com/reference/criar-nova-assinatura) · [Atualização e reativação](https://docs.asaas.com/reference/atualizar-assinatura-existente) · [Cobranças](https://docs.asaas.com/reference/listar-cobrancas) · [Eventos financeiros](https://docs.asaas.com/docs/webhook-para-cobrancas) · [Eventos de assinaturas](https://docs.asaas.com/docs/eventos-para-assinaturas)

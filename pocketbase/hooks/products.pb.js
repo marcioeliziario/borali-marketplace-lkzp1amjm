@@ -61,6 +61,8 @@ routerAdd(
   (e) => {
     const info = e.requestInfo()
     const auth = e.auth
+    if (auth && auth.getString('role') === 'merchant')
+      require(__hooks + '/borali-access.js').guard(e.app, auth.getString('store_id'))
     const body = info.body || {}
 
     const ids = Array.isArray(body.ids) ? body.ids : []
@@ -155,6 +157,8 @@ routerAdd(
   (e) => {
     const info = e.requestInfo()
     const auth = e.auth
+    if (auth && auth.getString('role') === 'merchant')
+      require(__hooks + '/borali-access.js').guard(e.app, auth.getString('store_id'))
     const body = info.body || {}
 
     if (!auth) throw new BadRequestError('Autenticação necessária.')
@@ -288,6 +292,8 @@ routerAdd(
   (e) => {
     const info = e.requestInfo()
     const auth = e.auth
+    if (auth && auth.getString('role') === 'merchant')
+      require(__hooks + '/borali-access.js').guard(e.app, auth.getString('store_id'))
     const body = info.body || {}
     const ids = Array.isArray(body.ids) ? body.ids : []
 

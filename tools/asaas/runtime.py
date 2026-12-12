@@ -1,81 +1,331 @@
-import subprocess,threading,tempfile,pathlib,os,json,urllib.request as u,urllib.error as err,time,secrets
-from http.server import BaseHTTPRequestHandler,HTTPServer
+"""Contrato HTTP em PocketBase descartável. Não lê chaves nem chama o Asaas."""
+
+import json, os, secrets, shutil, socket, subprocess, tempfile, threading, time
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-import socket, shutil
-root_repo=Path(__file__).resolve().parents[2]
-pb=shutil.which(os.getenv('POCKETBASE_BIN','pocketbase'))
-assert pb, 'Set POCKETBASE_BIN to PocketBase 0.36.0'
-with socket.socket() as sock:
- sock.bind(('127.0.0.1',0))
- port=sock.getsockname()[1]
-subject='storeabcdefghij'
-paystate='CONFIRMED'
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
+from urllib.request import Request, urlopen
+
+root = Path(__file__).resolve().parents[2]
+pb = Path(shutil.which(os.environ.get("POCKETBASE_BIN", "pocketbase"))).resolve()
+today = datetime.now(timezone(timedelta(hours=-3))).date()
+following = (today.replace(day=28) + timedelta(days=4)).replace(day=1)
+a, b = "storeabcdefghij", "storeklmnopqrst"
+amount = secrets.randbelow(10000) + 1000
+token, password = secrets.token_hex(32), secrets.token_hex(16)
+customers, subs, payments = {}, {}, {}
+writes = []
+
+
 class Mock(BaseHTTPRequestHandler):
- def log_message(self,*a): pass
- def do_GET(self):
-  if self.path.endswith('/subscriptions?customer=cus_fake&limit=100'):
-   return self.respond(dict(hasMore=False,data=[]))
-  if self.path.endswith('/customers/cus_fake'):
-   return self.respond(dict(id='cus_fake',name='TESTE Galeno Assinante 001',notificationDisabled=True))
-  s=dict(id='sub_fake',customer='cus_fake',value=39.90,cycle='MONTHLY',billingType='CREDIT_CARD',externalReference=prod+':'+subject,status='ACTIVE')
-  result=s if self.path.endswith('/sub_fake') else dict(hasMore=False,data=[dict(id='pay_test',subscription=s['id'],customer=s['customer'],value=s['value'],status=paystate,dueDate='2026-12-13')])
-  self.respond(result)
- def do_POST(self):
-  payload=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-  creations.append(payload)
-  self.respond(dict(id='sub_fake'))
- def respond(self,result):
-  self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps(result).encode())
-server=HTTPServer(('127.0.0.1',0),Mock)
-threading.Thread(target=server.serve_forever,daemon=True).start()
-for prod in ['borali']:
- paystate='CONFIRMED'
- creations=[]
- with tempfile.TemporaryDirectory() as tmp:
-  root=Path(tmp);(root/'pb_hooks').mkdir();(root/'pb_migrations').mkdir()
-  code=(root_repo/'pocketbase/hooks/asaas_sandbox.pb.js').read_text().replace('https://api-sandbox.asaas.com/v3/',f'http://127.0.0.1:{server.server_port}/').replace('catch(_)','catch(_)')
-  assert 'https://api-sandbox' not in code
-  (root/'pb_hooks/test.pb.js').write_text(code)
-  (root/'pb_migrations/9110_test.js').write_text((root_repo/'pocketbase/migrations/0014_asaas_sandbox.js').read_text())
-  (root/'pb_migrations/9111_seed.js').write_text("""migrate(app=>{
-    const users=app.findCollectionByNameOrId('users')
-    users.fields.add(new TextField({name:'store_id'}));users.fields.add(new TextField({name:'role'}));app.save(users)
-    const user=new Record(users);user.set('id','storeabcdefghij');user.set('email','test@example.invalid');user.setPassword('synthetic-only-pass');user.set('role','merchant');user.set('store_id','storeabcdefghij');app.save(user)
-    const c=new Collection({name:'merchant_dues',type:'base',fields:['store_id','reference_month','due_date','payment_method','payment_note','status','paid_at','amount','is_exempt'].map(name=>({name,type:name==='amount'?'number':name==='is_exempt'?'bool':'text'}))})
-    app.save(c)
-    const d=new Record(c)
-    d.set('store_id','storeabcdefghij');d.set('reference_month','2026-12');d.set('amount',39.9);d.set('due_date','2026-12-13');d.set('status','a_pagar');app.save(d)
-  })""")
-  token=secrets.token_hex(24)
-  env={prod.upper()+'_ASAAS_'+k:v for k,v in dict(MODE='sandbox',SUBJECT=subject,CUSTOMER='cus_fake',KEY='$aact_hmlg_fixture',WEBHOOK_TOKEN=token,SUBSCRIPTION='sub_fake' if prod=='borali' else '',PRICE_CENTS='3990').items()}
-  proc=subprocess.Popen([str(Path(pb).resolve()),'serve','--dir='+str(root/'pb_data'),'--hooksDir='+str(root/'pb_hooks'),'--migrationsDir='+str(root/'pb_migrations'),f'--http=127.0.0.1:{port}'],cwd=tmp,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-  try:
-   time.sleep(1)
-   def event(event_id,sub='sub_fake',secret=token,op='webhook'):
-    req=u.Request(f'http://127.0.0.1:{port}/backend/v1/asaas/'+prod+'/'+op,json.dumps(dict(id=event_id,payment=dict(subscription=sub))).encode(),{'Content-Type':'application/json','asaas-access-token':secret})
-    try:res=u.urlopen(req)
-    except err.HTTPError as ex:res=ex
-    return json.load(res)['state']
-   base=f'http://127.0.0.1:{port}'
-   login=u.Request(base+'/api/collections/users/auth-with-password',json.dumps(dict(identity='test@example.invalid',password='synthetic-only-pass')).encode(),{'Content-Type':'application/json'})
-   jwt=json.load(u.urlopen(login))['token']
-   def auth(op):
-    req=u.Request(base+'/backend/v1/asaas/'+prod+'/'+op,b'{}',{'Authorization':jwt,'Content-Type':'application/json'})
-    return json.load(u.urlopen(req))
-   assert auth('status')['state']=='unlinked'
-   if prod=='galeno':
-    assert auth('subscribe')['state']=='linked'
-    assert auth('subscribe')['state']=='linked'
-    assert len(creations)==1 and creations[0]['value']==39.9
-    import datetime as dt
-    assert creations[0]['nextDueDate']==str((dt.datetime.now(dt.timezone.utc)+dt.timedelta(days=30,hours=-4)).date())
-   import sqlite3
-   db=sqlite3.connect(root/'pb_data/data.db')
-   for got,want in [(event('1',op='sync'),'forbidden'),(event('1',secret='invalid'),'unauthorized'),(event('1','sub_other'),'ignored'),(event('1'),'processed'),(event('1'),'duplicate')]:
-    print(prod,got);assert got==want
-   assert db.execute('select status from merchant_dues').fetchone()[0]==('paga' if prod=='borali' else 'a_pagar')
-   paystate='REFUNDED'
-   assert event('2')=='processed'
-   assert json.loads(db.execute('select snapshot from asaas_sandbox').fetchone()[0])['state']=='review'
-   print(prod,'OK')
-  finally:proc.terminate();proc.wait()
+    def log_message(self, *args):
+        pass
+
+    def send(self, data, status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
+
+    def do_GET(self):
+        path, query = urlsplit(self.path).path, parse_qs(urlsplit(self.path).query)
+        if path == "/customers":
+            rows = [
+                r
+                for r in customers.values()
+                if r["externalReference"] == query["externalReference"][0]
+            ]
+        elif path == "/subscriptions":
+            rows = [r for r in subs.values() if r["customer"] == query["customer"][0]]
+        elif path == "/payments":
+            rows = payments[query["subscription"][0]]
+        else:
+            ident = path.split("/")[-1]
+            return self.send((customers if ident.startswith("cus_") else subs)[ident])
+        self.send(dict(data=rows, hasMore=False))
+
+    def do_POST(self):
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        writes.append(self.path)
+        store = data["externalReference"].split(":")[1]
+        if self.path == "/customers":
+            assert data["notificationDisabled"] and data["cpfCnpj"] == "0" * 11
+            ident = "cus_" + store
+            customers[ident] = dict(data, id=ident)
+        else:
+            assert self.path == "/subscriptions" and data["cycle"] == "MONTHLY"
+            assert (
+                data["billingType"] == "CREDIT_CARD"
+                and "maxPayments" not in data
+                and "split" not in data
+            )
+            assert data["value"] == amount / 100 and data["nextDueDate"] == str(today)
+            ident = "sub_" + store
+            subs[ident] = dict(data, id=ident, status="ACTIVE")
+            payments[ident] = [
+                dict(
+                    id="pay_" + store,
+                    subscription=ident,
+                    customer=data["customer"],
+                    value=data["value"],
+                    status="PENDING",
+                    dueDate=str(today),
+                    invoiceUrl="https://sandbox.asaas.com/i/fixture",
+                )
+            ]
+            if store == b:
+                return self.send({}, 503)  # criada, resposta perdida
+        self.send(dict(id=ident))
+
+    def do_PUT(self):
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        sub = subs[self.path.split("/")[-1]]
+        if data["status"] == "ACTIVE":
+            assert data["nextDueDate"] == str(following)
+        sub.update(data)
+        self.send(sub)
+
+
+server = HTTPServer(("127.0.0.1", 0), Mock)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+with tempfile.TemporaryDirectory() as temp:
+    work = Path(temp)
+    hooks, migrations = work / "hooks", work / "migrations"
+    shutil.copytree(root / "pocketbase/hooks", hooks)
+    shutil.copytree(root / "pocketbase/migrations", migrations)
+    hook = hooks / "asaas_sandbox.pb.js"
+    code = hook.read_text().replace(
+        "https://api-sandbox.asaas.com/v3/", f"http://127.0.0.1:{server.server_port}/"
+    )
+    assert "https://" not in code and "127.0.0.1" in code
+    hook.write_text(code)
+    # Apenas na cópia temporária. Exercita o relógio do próximo ciclo sem esperar um mês.
+    (hooks / "fixture.pb.js").write_text("""
+    routerAdd('POST','/test-access',e=>{
+      const access=require(__hooks+'/borali-access.js')
+      return e.json(200,{state:access.entitlement(e.app,e.auth.getString('store_id'),e.requestInfo().body.day)})
+    },$apis.requireAuth())
+    """)
+    (migrations / "9999_fixture.js").write_text(
+        """
+    migrate(app=>{
+      const create=(name,values)=>{
+        const row=new Record(app.findCollectionByNameOrId(name))
+        for(const k in values)row.set(k,values[k])
+        app.save(row)
+        return row
+      }
+      const city=create('cities',{name:'Fixture',slug:'fixture',state:'PA'})
+      for(const id of ['STORE_A','STORE_B']){
+        create('stores',{id,name:id,slug:id,city_id:city.id,status:'approved',is_active:true})
+        for(const date of ['TODAY','FOLLOWING']){
+          create('merchant_dues',{store_id:id,amount:AMOUNT,reference_month:date.slice(0,7),due_date:date+' 00:00:00.000Z',status:'a_pagar'})
+        }
+      }
+      for(const name of ['STORE_A','STORE_B','admin','customer']){
+        create('users',{email:name+'@example.invalid',password:'PASSWORD',role:name.startsWith('store')?'merchant':name,store_id:name.startsWith('store')?name:''})
+      }
+    },()=>{})
+    """.replace("STORE_A", a)
+        .replace("STORE_B", b)
+        .replace("PASSWORD", password)
+        .replace("AMOUNT", str(amount / 100))
+        .replace("TODAY", str(today))
+        .replace("FOLLOWING", str(following))
+    )
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    env = {
+        "BORALI_ASAAS_" + k: v
+        for k, v in dict(
+            MODE="sandbox",
+            KEY="$aact_hmlg_" + secrets.token_hex(16),
+            WEBHOOK_TOKEN=token,
+            PRICE_CENTS=str(amount),
+            TEST_DOCUMENTS=json.dumps({a: "0" * 11, b: "0" * 11}),
+        ).items()
+    }
+    args = [
+        str(pb),
+        "serve",
+        "--dir=data",
+        "--hooksDir=hooks",
+        "--migrationsDir=migrations",
+        f"--http=127.0.0.1:{port}",
+    ]
+
+    def start():
+        p = subprocess.Popen(args, cwd=temp, env=env, stdout=subprocess.DEVNULL)
+        for _ in range(100):
+            if p.poll() is not None:
+                raise RuntimeError("PocketBase encerrou")
+            try:
+                urlopen(base + "/api/health", timeout=1).close()
+                return p
+            except URLError:
+                time.sleep(0.05)
+        p.terminate()
+        raise TimeoutError()
+
+    def request(path, auth="", body=None, status=200, secret="", method="POST"):
+        req = Request(
+            base + path,
+            json.dumps(body or {}).encode(),
+            {
+                "Content-Type": "application/json",
+                "Authorization": auth,
+                "asaas-access-token": secret,
+            },
+            method=method,
+        )
+        try:
+            res = urlopen(req, timeout=10)
+        except HTTPError as ex:
+            res = ex
+        data = json.load(res)
+        assert res.status == status, (
+            path,
+            res.status,
+            status,
+            data.get("state"),
+            data.get("message"),
+        )
+        return data
+
+    def call(action, *args, **kwargs):
+        return request("/backend/v1/asaas/borali/" + action, *args, **kwargs)
+
+    def login(name):
+        return request(
+            "/api/collections/users/auth-with-password",
+            body=dict(identity=name + "@example.invalid", password=password),
+        )["token"]
+
+    def edit(auth, store, status):
+        request(
+            "/api/collections/stores/records/" + store,
+            auth,
+            dict(description="fixture"),
+            status,
+            method="PATCH",
+        )
+
+    def event(ident, secret=token, status=200, store=a):
+        return call(
+            "webhook",
+            body=dict(
+                id=ident,
+                event="PAYMENT_RECEIVED",
+                payment=dict(subscription="sub_" + store, status="RECEIVED"),
+            ),
+            secret=secret,
+            status=status,
+        )["state"]
+
+    price = env.pop("BORALI_ASAAS_PRICE_CENTS")
+    proc = start()
+    try:
+        assert call("subscribe", login(a), status=409)["state"] == "price_pending"
+        assert not writes
+    finally:
+        proc.terminate()
+        proc.wait()
+    env["BORALI_ASAAS_PRICE_CENTS"] = price
+    proc = start()
+    try:
+        one, two, admin, client = map(login, [a, b, "admin", "customer"])
+        call("subscribe", status=403)
+        call("subscribe", client, status=403)
+        call("subscribe", one, dict(storeId=b), 403)
+        assert not writes
+        edit(one, a, 403)
+        assert not call("subscribe", one)["allowed"]
+        assert call("subscribe", one)["invoice"].endswith("/fixture")
+        assert call("status", two)["state"] == "unlinked"
+        assert call("subscribe", two, status=503)["state"] == "reconcile"
+        assert call("sync", two)["state"] == "linked"
+        assert writes == ["/customers", "/subscriptions"] * 2
+        print("PASS cadastro, mensalidade, isolamento e recuperação sem POST duplicado")
+        assert event("e1", "invalid", 401) == "unauthorized"
+        assert event("e0", store="foreign") == "ignored"
+        assert event("e1") == "processed"
+        assert not call("status", one)["allowed"]
+        row = payments["sub_" + a][0]
+        row["status"] = "CONFIRMED"
+        assert event("e2") == "processed"
+        assert event("e2") == "duplicate"
+        assert call("status", admin, dict(storeId=a))["allowed"]
+        assert not call("status", two)["allowed"]
+        edit(one, a, 200)
+        for days, expected in enumerate(
+            ["current", "grace", "grace", "grace", "overdue"]
+        ):
+            day = str(following + timedelta(days=days))
+            assert request("/test-access", one, dict(day=day))["state"] == expected
+        print(
+            "PASS vencimento, três dias completos de carência e bloqueio no quarto dia"
+        )
+        if os.getenv("TEST_BROWSER") == "1":
+            subprocess.run(
+                ["node", "tools/asaas/panel.mjs"],
+                cwd=root,
+                check=True,
+                env=dict(
+                    os.environ,
+                    TEST_PASS=password,
+                    TEST_STORE=a,
+                    TEST_OTHER=b,
+                    VITE_ASAAS_SANDBOX="true",
+                    VITE_POCKETBASE_URL=base,
+                ),
+            )
+        edit(two, b, 403)
+        call("cancel", two, dict(storeId=a), 403)
+        assert not call("cancel", one)["allowed"]
+        edit(one, a, 403)
+        assert call("reactivate", admin, dict(storeId=a))["allowed"]
+        print("PASS webhook autenticado, baixa, acesso, cancelamento e reativação")
+        renewal = dict(row, id="pay_next", dueDate=str(following), status="OVERDUE")
+        payments["sub_" + a].append(renewal)
+        assert event("overdue") == "processed"
+        late = dict(day=str(following + timedelta(days=4)))
+        assert request("/test-access", one, late)["state"] == "overdue"
+        renewal["status"] = "RECEIVED"
+        assert event("renewed") == "processed"
+        assert request("/test-access", one, late)["state"] == "active"
+        third = (following.replace(day=28) + timedelta(days=4)).replace(day=1)
+        payments["sub_" + a].append(
+            dict(row, id="pay_third", dueDate=str(third), status="PENDING")
+        )
+        assert event("new_due") == "processed"
+        assert request("/test-access", one, dict(day=str(third)))["state"] == "current"
+        print(
+            "PASS renovação, baixa após atraso e criação automática da próxima mensalidade"
+        )
+        row["customer"] = "cus_" + b
+        assert event("e3", status=503) == "reconcile"
+        row["customer"] = "cus_" + a
+        row["status"] = "REFUNDED"
+        assert event("e3") == "processed"
+        assert call("status", one)["state"] == "review"
+        edit(one, a, 403)
+        proc.terminate()
+        proc.wait()
+        proc = start()
+        assert event("e3") == "duplicate"
+        sub = subs["sub_" + b]
+        sub["status"] = "INACTIVE"
+        body = dict(
+            id="e4", event="SUBSCRIPTION_INACTIVATED", subscription=dict(id=sub["id"])
+        )
+        assert call("webhook", body=body, secret=token)["state"] == "processed"
+        assert call("status", two)["state"] == "inactive"
+        print("PASS divergência, estorno, repetição persistente após reinício")
+    finally:
+        proc.terminate()
+        proc.wait()
+        server.shutdown()

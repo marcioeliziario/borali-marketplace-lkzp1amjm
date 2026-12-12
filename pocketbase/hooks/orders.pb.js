@@ -201,6 +201,7 @@ routerAdd(
     // ------------------------------------------------------------------
     // BLOQUEIO por mensalidade (mesma regra do dues-cycle.pb.js)
     // ------------------------------------------------------------------
+    require(__hooks + '/borali-access.js').guard(e.app, storeId)
     let blocked = false
     try {
       const recs = $app.findRecordsByFilter(

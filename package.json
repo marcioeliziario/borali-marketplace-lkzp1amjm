@@ -16,6 +16,7 @@
     "preview": "vite preview",
     "test": "node tests/notifications/run.js && node tests/pwa/run.js",
     "test:homologation": "node tests/homolog/run.js",
+    "test:asaas": "python3 tools/asaas/runtime.py",
     "test:browser": "node tests/browser/run.js"
   },
   "dependencies": {

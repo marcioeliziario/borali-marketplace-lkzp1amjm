@@ -1,3 +1,4 @@
+import { AdminSubscriptions } from '@/components/AsaasSandbox'
 import React, { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
@@ -391,7 +392,10 @@ export const AdminDashboard: React.FC = () => {
       case 'finance':
         return <DuesFinancialView dues={dues} stores={stores} />
       case 'dues-admin':
-        return <DuesAdminPanel stores={stores} />
+        return <>
+          {import.meta.env.VITE_ASAAS_SANDBOX === 'true' && <AdminSubscriptions stores={stores} />}
+          <DuesAdminPanel stores={stores} />
+        </>
       case 'solicitacoes':
         return <StoreApplicationsAdminPanel />
       case 'reports':
