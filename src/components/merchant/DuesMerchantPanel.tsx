@@ -1,3 +1,4 @@
+import AsaasSandbox from '@/components/AsaasSandbox'
 import React, { useEffect, useState } from 'react'
 import { ExternalLink, Landmark, ShieldAlert } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -54,7 +55,7 @@ export const DuesMerchantPanel: React.FC<{ store: Store | null }> = ({ store }) 
   if (!store?.id || !loaded) return null
 
   const latest = dues[0]
-  if (!latest) return null
+  if (!latest) return import.meta.env.VITE_ASAAS_SANDBOX === 'true' ? <AsaasSandbox key={store.id} /> : null
 
   const meta = DUES_STATUS_META[latest.status] || DUES_STATUS_META.a_pagar
   const isBlocked = latest.status === 'bloqueada'
@@ -63,6 +64,7 @@ export const DuesMerchantPanel: React.FC<{ store: Store | null }> = ({ store }) 
 
   return (
     <div className="space-y-2 mb-6" aria-label="Mensalidade da loja">
+      {import.meta.env.VITE_ASAAS_SANDBOX === 'true' && <AsaasSandbox key={store.id} />}
       {isBlocked && (
         <Alert className="border-red-200 bg-red-50" role="alert">
           <ShieldAlert className="h-4 w-4 text-red-600" />
