@@ -11,9 +11,19 @@ from urllib.request import Request, urlopen
 root = Path(__file__).resolve().parents[2]
 pb = Path(shutil.which(os.environ.get("POCKETBASE_BIN", "pocketbase"))).resolve()
 today = datetime.now(timezone(timedelta(hours=-3))).date()
-following = (today.replace(day=28) + timedelta(days=4)).replace(day=1)
+from calendar import monthrange
+
+
+def advance(date, months):
+    year, month = divmod(date.year * 12 + date.month - 1 + months, 12)
+    return date.replace(
+        year=year, month=month + 1, day=min(date.day, monthrange(year, month + 1)[1])
+    )
+
+
+following = advance(today, 1)
 a, b = "storeabcdefghij", "storeklmnopqrst"
-amount = secrets.randbelow(10000) + 1000
+amount = 3990
 token, password = secrets.token_hex(32), secrets.token_hex(16)
 customers, subs, payments = {}, {}, {}
 writes = []
@@ -55,13 +65,17 @@ class Mock(BaseHTTPRequestHandler):
             ident = "cus_" + store
             customers[ident] = dict(data, id=ident)
         else:
-            assert self.path == "/subscriptions" and data["cycle"] == "MONTHLY"
+            assert self.path == "/subscriptions" and data["cycle"] == (
+                "YEARLY" if store == b else "MONTHLY"
+            )
             assert (
                 data["billingType"] == "CREDIT_CARD"
                 and "maxPayments" not in data
                 and "split" not in data
             )
-            assert data["value"] == amount / 100 and data["nextDueDate"] == str(today)
+            assert data["value"] == (379.90 if store == b else amount / 100) and data[
+                "nextDueDate"
+            ] == str(today)
             ident = "sub_" + store
             subs[ident] = dict(data, id=ident, status="ACTIVE")
             payments[ident] = [
@@ -82,7 +96,7 @@ class Mock(BaseHTTPRequestHandler):
     def do_PUT(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         sub = subs[self.path.split("/")[-1]]
-        if data["status"] == "ACTIVE":
+        if data.get("status") == "ACTIVE":
             assert data["nextDueDate"] == str(following)
         sub.update(data)
         self.send(sub)
@@ -120,7 +134,7 @@ with tempfile.TemporaryDirectory() as temp:
       const city=create('cities',{name:'Fixture',slug:'fixture',state:'PA'})
       for(const id of ['STORE_A','STORE_B']){
         create('stores',{id,name:id,slug:id,city_id:city.id,status:'approved',is_active:true})
-        for(const date of ['TODAY','FOLLOWING']){
+        if(id==='STORE_A')for(const date of ['TODAY']){
           create('merchant_dues',{store_id:id,amount:AMOUNT,reference_month:date.slice(0,7),due_date:date+' 00:00:00.000Z',status:'a_pagar'})
         }
       }
@@ -145,7 +159,6 @@ with tempfile.TemporaryDirectory() as temp:
             MODE="sandbox",
             KEY="$aact_hmlg_" + secrets.token_hex(16),
             WEBHOOK_TOKEN=token,
-            PRICE_CENTS=str(amount),
             TEST_DOCUMENTS=json.dumps({a: "0" * 11, b: "0" * 11}),
         ).items()
     }
@@ -226,18 +239,20 @@ with tempfile.TemporaryDirectory() as temp:
             status=status,
         )["state"]
 
-    price = env.pop("BORALI_ASAAS_PRICE_CENTS")
-    proc = start()
-    try:
-        assert call("subscribe", login(a), status=409)["state"] == "price_pending"
-        assert not writes
-    finally:
-        proc.terminate()
-        proc.wait()
-    env["BORALI_ASAAS_PRICE_CENTS"] = price
     proc = start()
     try:
         one, two, admin, client = map(login, [a, b, "admin", "customer"])
+        prices = {
+            "MONTHLY": 3990,
+            "QUARTERLY": 10990,
+            "SEMIANNUALLY": 20990,
+            "YEARLY": 37990,
+        }
+        assert call("metrics", admin)["prices"] == prices
+        call("prices", one, dict(prices=prices), 403)
+        assert call("prices", admin, dict(prices=prices))["prices"] == prices
+        call("subscribe", one, dict(cycle="WEEKLY"), 400)
+        call("subscribe", one, dict(expectedCents=4990), 409)
         call("subscribe", status=403)
         call("subscribe", client, status=403)
         call("subscribe", one, dict(storeId=b), 403)
@@ -246,7 +261,12 @@ with tempfile.TemporaryDirectory() as temp:
         assert not call("subscribe", one)["allowed"]
         assert call("subscribe", one)["invoice"].endswith("/fixture")
         assert call("status", two)["state"] == "unlinked"
-        assert call("subscribe", two, status=503)["state"] == "reconcile"
+        assert (
+            call(
+                "subscribe", two, dict(cycle="YEARLY", expectedCents=37990), status=503
+            )["state"]
+            == "reconcile"
+        )
         assert call("sync", two)["state"] == "linked"
         assert writes == ["/customers", "/subscriptions"] * 2
         print("PASS cadastro, mensalidade, isolamento e recuperação sem POST duplicado")
@@ -285,10 +305,25 @@ with tempfile.TemporaryDirectory() as temp:
             )
         edit(two, b, 403)
         call("cancel", two, dict(storeId=a), 403)
-        assert not call("cancel", one)["allowed"]
-        edit(one, a, 403)
+        assert call("metrics", admin)["arr"] == 47880
+        assert call("cancel", one)["allowed"]
+        edit(one, a, 200)
+        assert (
+            request("/test-access", one, dict(day=str(following)))["state"]
+            == "inactive"
+        )
+        assert call("metrics", admin)["mrr"] == 0
         assert call("reactivate", admin, dict(storeId=a))["allowed"]
         print("PASS webhook autenticado, baixa, acesso, cancelamento e reativação")
+        for cycle in ["QUARTERLY", "SEMIANNUALLY", "YEARLY", "MONTHLY"]:
+            changed = call(
+                "change", one, dict(cycle=cycle, expectedCents=prices[cycle])
+            )
+            assert changed["cycle"] == cycle and changed["paidUntil"] == str(following)
+            assert changed["periods"][0]["cents"] == 3990
+            assert subs["sub_" + a]["nextDueDate"] == str(following)
+            assert subs["sub_" + a]["updatePendingPayments"] is False
+        print("PASS quatro preços, alteração na renovação, histórico e MRR/ARR")
         renewal = dict(row, id="pay_next", dueDate=str(following), status="OVERDUE")
         payments["sub_" + a].append(renewal)
         assert event("overdue") == "processed"
@@ -297,7 +332,7 @@ with tempfile.TemporaryDirectory() as temp:
         renewal["status"] = "RECEIVED"
         assert event("renewed") == "processed"
         assert request("/test-access", one, late)["state"] == "active"
-        third = (following.replace(day=28) + timedelta(days=4)).replace(day=1)
+        third = advance(following, 1)
         payments["sub_" + a].append(
             dict(row, id="pay_third", dueDate=str(third), status="PENDING")
         )
@@ -317,6 +352,9 @@ with tempfile.TemporaryDirectory() as temp:
         proc.wait()
         proc = start()
         assert event("e3") == "duplicate"
+        payments["sub_" + b][0]["status"] = "RECEIVED"
+        assert event("yearly", store=b) == "processed"
+        assert call("status", two)["paidUntil"] == str(advance(today, 12))
         sub = subs["sub_" + b]
         sub["status"] = "INACTIVE"
         body = dict(
@@ -324,6 +362,18 @@ with tempfile.TemporaryDirectory() as temp:
         )
         assert call("webhook", body=body, secret=token)["state"] == "processed"
         assert call("status", two)["state"] == "inactive"
+        assert (
+            request(
+                "/test-access",
+                two,
+                dict(day=str(advance(today, 12) - timedelta(days=1))),
+            )["state"]
+            == "active"
+        )
+        assert (
+            request("/test-access", two, dict(day=str(advance(today, 12))))["state"]
+            == "inactive"
+        )
         print("PASS divergência, estorno, repetição persistente após reinício")
     finally:
         proc.terminate()

@@ -24,7 +24,7 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
   const month = today.slice(0, 7)
   const validSub = (id) => typeof id === 'string' && /^sub_[\w-]+$/.test(id)
   const validCustomer = (id) => typeof id === 'string' && /^cus_[\w-]+$/.test(id)
-  const price = Number(env('PRICE_CENTS'))
+
   const parse = (r) => JSON.parse(r.getString('snapshot'))
   function check(condition) {
     if (!condition) throw Error('reconcile')
@@ -65,6 +65,39 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
   const seen = (app) =>
     app.findRecordsByFilter('asaas_events', 'event_id={:eventId}', '', 1, 0, { eventId }).length > 0
   try {
+    const cycles = Object.keys(access.months)
+    const prices = {}
+    const rows = db.findRecordsByFilter('borali_prices', '', '', 0, 0)
+    for (const row of rows) prices[row.getString('cycle')] = row.getInt('cents')
+    if (['metrics', 'prices'].includes(action)) {
+      if (e.auth.getString('role') !== 'admin') return reply(403, 'forbidden')
+      if (action === 'prices') {
+        if (!cycles.every((c) => Number.isSafeInteger(body.prices?.[c]) && body.prices[c] > 0))
+          return reply(400, 'invalid_price')
+        db.runInTransaction((tx) => {
+          for (const row of rows) {
+            const cycle = row.getString('cycle')
+            prices[cycle] = body.prices[cycle]
+            row.set('cents', prices[cycle])
+            tx.save(row)
+          }
+        })
+      }
+      let annual = 0
+      for (const link of db.findRecordsByFilter('asaas_sandbox', '', '', 0, 0)) {
+        const contract = parse(link)
+        if (
+          contract.state === 'linked' &&
+          contract.status === 'ACTIVE' &&
+          access.paidUntil(contract, today) > today
+        )
+          annual += contract.cents * (12 / access.months[contract.cycle || 'MONTHLY'])
+      }
+      return e.json(200, { prices, mrr: Math.round(annual / 12), arr: annual })
+    }
+    const selected = body.cycle || 'MONTHLY'
+    if (!webhook && !cycles.includes(selected)) return reply(400, 'invalid_cycle')
+    const price = prices[selected]
     if (webhook) {
       eventId = body.id
       if (
@@ -88,7 +121,7 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
       subject = record.getString('subject')
       check(parse(record).id === id)
     } else {
-      if (!['status', 'sync', 'subscribe', 'cancel', 'reactivate'].includes(action))
+      if (!['status', 'sync', 'subscribe', 'cancel', 'reactivate', 'change'].includes(action))
         return reply(404, 'unknown')
       const admin = e.auth.getString('role') === 'admin'
       subject = admin ? body.storeId : e.auth.getString('store_id')
@@ -102,7 +135,8 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
     const ref = 'borali:' + subject
     let record = access.link(db, subject)
     let revision = record ? record.getInt('version_no') : 0
-    let s = record ? parse(record) : { state: 'unlinked', cents: price }
+    let s = record ? parse(record) : { state: 'unlinked', cents: price, cycle: selected }
+    s.cycle = s.cycle || 'MONTHLY'
     const view = () => {
       const entitlement = access.entitlement(db, subject)
       return e.json(200, {
@@ -110,6 +144,9 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
         entitlement,
         allowed: access.allowed(entitlement),
         amountCents: s.cents || null,
+        cycle: s.cycle,
+        prices,
+        paidUntil: access.paidUntil(s, today),
         periods: s.periods || [],
         invoice: s.invoice || '',
         subscriptionStatus: s.status || '',
@@ -118,7 +155,7 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
     if (action === 'status' || (!record && action === 'sync')) return view()
     if (!key.startsWith('$aact_hmlg_') || !ready) return reply(503, 'configuration_pending')
     if (!Number.isSafeInteger(s.cents) || s.cents <= 0) return reply(409, 'price_pending')
-    const cents = s.cents
+    let cents = s.cents
     const due = (m) => access.due(db, subject, m)
     const current = due(month)
     function eligible(d) {
@@ -145,9 +182,17 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
       tx.save(record)
     }
     const persist = () => db.runInTransaction((tx) => save(tx))
+    if (action === 'subscribe' && body.expectedCents !== undefined && price !== body.expectedCents)
+      return reply(409, 'price_pending')
     if (!s.id) {
       if (!['subscribe', 'sync'].includes(action)) return reply(409, 'unlinked')
-      if (action === 'subscribe' && (!eligible(current) || price !== cents))
+      if (
+        action === 'subscribe' &&
+        ((current &&
+          (!eligible(current) || current.getString('due_date').slice(0, 10) !== today)) ||
+          price !== cents ||
+          selected !== s.cycle)
+      )
         return reply(409, 'due_pending')
       if (
         action === 'subscribe' &&
@@ -197,11 +242,11 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
         s.id = api('subscriptions', 'POST', {
           customer: s.customer,
           externalReference: ref,
-          cycle: 'MONTHLY',
+          cycle: s.cycle,
           billingType: 'CREDIT_CARD',
           value: cents / 100,
-          nextDueDate: current.getString('due_date').slice(0, 10),
-          description: 'Borali mensal Sandbox',
+          nextDueDate: today,
+          description: 'Borali Sandbox',
         }).id
       }
     }
@@ -212,13 +257,18 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
       if (!sub && record.getString('subscription_id') === s.id) {
         return { deleted: true, status: 'DELETED' }
       }
+      if (s.change && sub && sub.cycle === s.change.cycle && sub.value === s.change.cents / 100) {
+        s.cycle = s.change.cycle
+        cents = s.cents = s.change.cents
+        delete s.change
+      }
       check(
         sub &&
           sub.id === s.id &&
           sub.externalReference === ref &&
           sub.customer === s.customer &&
           sub.value === cents / 100 &&
-          sub.cycle === 'MONTHLY' &&
+          sub.cycle === s.cycle &&
           sub.billingType === 'CREDIT_CARD',
       )
       return sub
@@ -227,6 +277,38 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
     if (record.getString('subscription_id') !== s.id) {
       s.state = 'reconcile'
       persist()
+    }
+    if (action === 'change') {
+      const next = access.paidUntil(s, today)
+      if (
+        !next ||
+        next <= today ||
+        sub.status !== 'ACTIVE' ||
+        s.state !== 'linked' ||
+        selected === s.cycle ||
+        !Number.isSafeInteger(price) ||
+        price <= 0 ||
+        body.expectedCents !== price
+      )
+        return reply(409, 'change_pending')
+      const issued = list('payments?subscription=' + s.id)
+      if (
+        issued.some(
+          (p) => p.dueDate >= next || !(s.periods || []).some((old) => old.id === p.id && old.paid),
+        ) ||
+        due(next.slice(0, 7))
+      )
+        return reply(409, 'issued')
+      s.change = { cycle: selected, cents: price }
+      persist()
+      api(path, 'PUT', {
+        cycle: selected,
+        value: price / 100,
+        nextDueDate: next,
+        updatePendingPayments: false,
+      })
+      sub = read()
+      check(sub.cycle === selected)
     }
     if (action === 'cancel' && sub.status === 'ACTIVE' && !sub.deleted) {
       // Se a resposta do PUT se perder, preservar a restrição até a releitura.
@@ -240,22 +322,10 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
       if (store.getString('status') !== 'approved' || !store.getBool('is_active'))
         return reply(403, 'forbidden')
       const issued = list('payments?subscription=' + s.id)
-      const next = db
-        .findRecordsByFilter(
-          'merchant_dues',
-          "store_id={:subject} && status='a_pagar' && is_exempt=false && due_date>={:today}",
-          'due_date',
-          0,
-          0,
-          { subject, today: today + ' 00:00:00.000Z' },
-        )
-        .find(
-          (d) =>
-            eligible(d) &&
-            !issued.some((p) => p.dueDate.slice(0, 7) === d.getString('reference_month')),
-        )
-      if (!next) return reply(409, 'next_due_pending')
-      api(path, 'PUT', { status: 'ACTIVE', nextDueDate: next.getString('due_date').slice(0, 10) })
+      const until = access.paidUntil(s, today)
+      const next = until > today ? until : today
+      if (issued.some((p) => p.dueDate >= next)) return reply(409, 'next_due_pending')
+      api(path, 'PUT', { status: 'ACTIVE', nextDueDate: next })
       sub = read()
       check(sub.status === 'ACTIVE')
     }
@@ -268,10 +338,13 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
       : payments
           .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
           .map((p) => {
+            const old = (s.periods || []).find((prev) => prev.id === p.id)
+            const amount = old?.cents || cents
+            const cycle = old?.cycle || s.cycle
             check(
               p.subscription === s.id &&
                 p.customer === s.customer &&
-                p.value === cents / 100 &&
+                p.value === amount / 100 &&
                 /^pay_[\w-]+$/.test(p.id) &&
                 /^\d{4}-\d{2}-\d{2}$/.test(p.dueDate) &&
                 new Date(p.dueDate).toISOString().slice(0, 10) === p.dueDate,
@@ -290,6 +363,8 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
               invoice = p.invoiceUrl
             return {
               month: m,
+              cycle,
+              cents: amount,
               date: p.dueDate,
               id: p.id,
               status: review ? 'REVIEW' : p.status,
@@ -303,6 +378,8 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
       id: s.id,
       customer: s.customer,
       cents,
+      cycle: s.cycle,
+      change: s.change,
       status: sub.status,
       invoice,
       periods,
@@ -317,7 +394,7 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
           d.set('store_id', subject)
           d.set('reference_month', p.month)
           d.set('due_date', p.date + ' 00:00:00.000Z')
-          d.set('amount', cents / 100)
+          d.set('amount', p.cents / 100)
           d.set('status', 'a_pagar')
         }
         const note = 'Asaas Sandbox ' + p.id
@@ -325,7 +402,7 @@ routerAdd('POST', '/backend/v1/asaas/borali/{action}', (e) => {
           d.getBool('is_exempt') ||
           d.getString('status') === 'isenta' ||
           d.getString('due_date').slice(0, 10) !== p.date ||
-          Math.round(d.getFloat('amount') * 100) !== cents ||
+          Math.round(d.getFloat('amount') * 100) !== p.cents ||
           ((d.getString('status') === 'paga' || d.getString('paid_at')) &&
             d.getString('payment_note') !== note)
         ) {

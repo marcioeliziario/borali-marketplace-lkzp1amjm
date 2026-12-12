@@ -36,7 +36,12 @@ try {
     }
     await page.getByText(/Pagamento confirmado · Acesso comercial liberado/).waitFor()
     await page.getByRole('button', { name: 'Cancelar recorrência' }).waitFor()
+    for (const price of ['39,90', '109,90', '209,90', '379,90'])
+      await page.locator('fieldset').getByText(new RegExp(price)).first().waitFor()
+    await page.locator('input[value="QUARTERLY"]').check()
+    await page.getByRole('button', { name: 'Alterar na renovação' }).waitFor()
     if (role === 'admin') {
+      await page.getByText(/Mensal .*MRR.*39,90.*478,80/).waitFor()
       await page.locator('#billing-store').selectOption(process.env.TEST_OTHER)
       await page
         .getByText(/Aguardando confirmação de pagamento · Acesso comercial restrito/)

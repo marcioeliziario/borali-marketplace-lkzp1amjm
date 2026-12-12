@@ -4,20 +4,34 @@ import type { Store } from '@/types'
 import { Button } from '@/components/ui/button'
 
 const endpoint = '/backend/v1/asaas/borali/'
+const plans: Record<string, string> = {
+  MONTHLY: 'Mensal',
+  QUARTERLY: 'Trimestral',
+  SEMIANNUALLY: 'Semestral',
+  YEARLY: 'Anual',
+}
+const money = (n: number) =>
+  (n / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+type Metrics = { prices: Record<string, number>; mrr: number; arr: number }
 type Report = {
+  prices: Metrics['prices']
+  cycle: string
+  paidUntil: string
   state: string
   entitlement?: string
   allowed?: boolean
   amountCents?: number
-  periods?: { date: string; status: string; paid: boolean }[]
+  periods?: { cents: number; cycle: string; date: string; status: string; paid: boolean }[]
   invoice?: string
   subscriptionStatus?: string
 }
 const labels: Record<string, string> = {
-  linked: 'Assinatura mensal vinculada',
+  issued: 'A próxima competência já foi emitida. Confira a fatura antes de alterar.',
+  change_pending: 'É preciso um período pago vigente e preço atualizado para trocar de plano.',
+  linked: 'Assinatura vinculada',
   inactive: 'Recorrência interrompida',
   review: 'Divergência financeira. Solicite revisão administrativa.',
-  price_pending: 'Valor mensal ainda não definido.',
+  price_pending: 'Preço atualizado. Consulte novamente antes de assinar.',
   configuration_pending: 'Configuração do servidor pendente.',
   document_pending: 'A administração precisa configurar o documento fictício da loja.',
   unlinked: 'Sem assinatura vinculada',
@@ -27,7 +41,7 @@ const labels: Record<string, string> = {
   reconcile: 'Consulte o Asaas para confirmar o resultado da última operação.',
   existing_subscription: 'Já existe outra assinatura para este cliente.',
   due_pending: 'Confira valor e vencimento da mensalidade em aberto deste mês.',
-  next_due_pending: 'Cadastre o próximo vencimento sem fatura emitida para reativar.',
+  next_due_pending: 'Há uma fatura emitida. Confira antes de reativar.',
   forbidden: 'Confira as permissões e a aprovação da loja.',
   disabled: 'Integração desligada.',
   pending: 'Aguardando confirmação de pagamento',
@@ -44,8 +58,72 @@ const labels: Record<string, string> = {
 
 export function AdminSubscriptions({ stores }: { stores: Store[] }) {
   const [id, setId] = useState('')
+  const [metrics, setMetrics] = useState<Metrics>()
+  const [feedback, setFeedback] = useState('')
+  async function load(prices?: Metrics['prices']) {
+    try {
+      const result = await pb.send<Metrics>(endpoint + (prices ? 'prices' : 'metrics'), {
+        method: 'POST',
+        body: { prices },
+        requestKey: null,
+      })
+      setMetrics(result)
+      setFeedback(prices ? 'Preços salvos. Contratos existentes preservados.' : '')
+      if (prices) setId('')
+    } catch {
+      setFeedback('Não foi possível atualizar os valores.')
+    }
+  }
+  useEffect(() => {
+    void load()
+  }, [])
   return (
     <section className="space-y-3 mb-6">
+      {metrics && (
+        <div className="rounded-xl border bg-card p-4 space-y-3">
+          <h3 className="font-semibold">Receita recorrente estimada · Sandbox</h3>
+          <p>
+            Mensal (MRR) {money(metrics.mrr)} · Anual (ARR) {money(metrics.arr)}
+          </p>
+          <button type="button" className="underline text-sm" onClick={() => load()}>
+            Atualizar indicadores
+          </button>
+          <details>
+            <summary className="cursor-pointer font-medium">Preços para novas contratações</summary>
+            <form
+              key={JSON.stringify(metrics.prices)}
+              onSubmit={(e) => {
+                e.preventDefault()
+                const fields = new FormData(e.currentTarget)
+                const prices = Object.fromEntries(
+                  Object.keys(plans).map((c) => [c, Math.round(Number(fields.get(c)) * 100)]),
+                )
+                if (window.confirm('Salvar os preços para novas contratações e trocas de plano?'))
+                  void load(prices)
+              }}
+            >
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 my-3">
+                {Object.entries(plans).map(([c, label]) => (
+                  <label key={c} className="text-sm">
+                    {label} (R$)
+                    <input
+                      className="block border rounded-md p-2 w-full"
+                      name={c}
+                      required
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      defaultValue={(metrics.prices[c] / 100).toFixed(2)}
+                    />
+                  </label>
+                ))}
+              </div>
+              <Button type="submit">Salvar preços</Button>
+            </form>
+          </details>
+        </div>
+      )}
+      <p role="status">{feedback}</p>
       <label className="block font-semibold" htmlFor="billing-store">
         Assinaturas dos lojistas · Sandbox
       </label>
@@ -68,6 +146,7 @@ export function AdminSubscriptions({ stores }: { stores: Store[] }) {
 }
 
 export default function AsaasSandbox({ storeId }: { storeId?: string }) {
+  const [choice, setChoice] = useState('')
   const [report, setReport] = useState<Report>()
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(true)
@@ -87,11 +166,23 @@ export default function AsaasSandbox({ storeId }: { storeId?: string }) {
       live = false
     }
   }, [storeId])
+  const cycle = choice || report?.cycle || 'MONTHLY'
   async function run(action: string) {
+    if (
+      action === 'change' &&
+      !window.confirm(
+        'Alterar a próxima renovação para ' +
+          plans[cycle] +
+          ' por ' +
+          money(report.prices[cycle]) +
+          '?',
+      )
+    )
+      return
     if (
       action === 'cancel' &&
       !window.confirm(
-        'Interromper a recorrência e o acesso comercial? Faturas emitidas continuam existentes.',
+        'Cancelar a renovação e manter o acesso pelo período pago? Faturas emitidas continuam existentes.',
       )
     )
       return
@@ -101,10 +192,11 @@ export default function AsaasSandbox({ storeId }: { storeId?: string }) {
       setReport(
         await pb.send<Report>(endpoint + action, {
           method: 'POST',
-          body: { storeId },
+          body: { storeId, cycle, expectedCents: report?.prices[cycle] },
           requestKey: null,
         }),
       )
+      setChoice('')
     } catch (error) {
       const state = (error as { response?: Report }).response?.state
       setNotice(labels[state || 'reconcile'] || labels.reconcile)
@@ -116,7 +208,7 @@ export default function AsaasSandbox({ storeId }: { storeId?: string }) {
   const href = report?.invoice
   return (
     <section className="rounded-xl border bg-card p-4 space-y-3 text-sm">
-      <h3 className="font-semibold">Asaas · Assinatura mensal de teste</h3>
+      <h3 className="font-semibold">Asaas · Assinatura de teste</h3>
       <p>Somente dados e cartão de teste. Sem comissão sobre vendas.</p>
       <div aria-live="polite" className="space-y-1">
         {busy && <p>Consultando…</p>}
@@ -124,14 +216,53 @@ export default function AsaasSandbox({ storeId }: { storeId?: string }) {
         {report && (
           <>
             <p className="font-medium">{labels[report.state] || labels.reconcile}</p>
-            <p>
-              {report.amountCents
-                ? (report.amountCents / 100).toLocaleString('pt-BR', {
-                    style: 'currency',
-                    currency: 'BRL',
-                  }) + ' por mês'
-                : labels.price_pending}
-            </p>
+            {report.state !== 'unlinked' && (
+              <p>
+                Recorrência contratada · {plans[report.cycle]} · {money(report.amountCents)}
+              </p>
+            )}
+            {report.paidUntil && (
+              <p>
+                Fim do período pago em {report.paidUntil.split('-').reverse().join('/')} (data
+                exclusiva).
+              </p>
+            )}
+            {(report.state === 'unlinked' || report.state === 'linked') && (
+              <fieldset disabled={busy}>
+                <legend className="font-medium pt-2">
+                  {report.state === 'linked'
+                    ? 'Plano para a próxima renovação'
+                    : 'Escolha a periodicidade'}
+                </legend>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 my-2">
+                  {Object.entries(plans).map(([c, label]) => (
+                    <label
+                      key={c}
+                      className={
+                        'rounded-lg border p-3 cursor-pointer ' +
+                        (cycle === c ? 'border-primary bg-primary/5' : '')
+                      }
+                    >
+                      <input
+                        type="radio"
+                        name="cycle"
+                        value={c}
+                        checked={cycle === c}
+                        onChange={() => setChoice(c)}
+                      />{' '}
+                      {label}
+                      <strong className="block mt-1">{money(report.prices[c])}</strong>
+                    </label>
+                  ))}
+                </div>
+                <p>Pagamento integral antecipado e renovação automática. Sem período gratuito.</p>
+                {report.state === 'linked' && cycle !== report.cycle && (
+                  <Button type="button" onClick={() => run('change')}>
+                    Alterar na renovação
+                  </Button>
+                )}
+              </fieldset>
+            )}
             <p>
               {labels[report.entitlement || '']} ·{' '}
               {report.allowed ? 'Acesso comercial liberado' : 'Acesso comercial restrito'}
@@ -142,7 +273,8 @@ export default function AsaasSandbox({ storeId }: { storeId?: string }) {
               .map((p) => (
                 <p key={p.date}>
                   {p.date.split('-').reverse().join('/')} ·{' '}
-                  {p.paid ? 'Pago' : labels[p.status] || p.status}
+                  {p.paid ? 'Pago' : labels[p.status] || p.status} · {plans[p.cycle || 'MONTHLY']} ·{' '}
+                  {money(p.cents || report.amountCents)}
                 </p>
               ))}
           </>
