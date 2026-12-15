@@ -1,0 +1,6 @@
+services:
+  borali-web:
+    networks: [private, edge]
+networks:
+  edge:
+    internal: true

@@ -1,0 +1,9 @@
+borali-hom.mjdigital.cloud {
+    @allowed remote_ip 192.0.2.1/32
+    handle @allowed {
+        reverse_proxy borali-web:80
+    }
+    handle {
+        respond 403
+    }
+}

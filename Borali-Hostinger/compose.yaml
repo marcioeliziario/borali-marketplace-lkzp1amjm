@@ -1,0 +1,28 @@
+name: borali-hom
+services:
+  borali-db:
+    build:
+      context: .
+      dockerfile: Dockerfile.pb
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    volumes: [data:/pb_data]
+    networks: [private]
+  borali-web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    depends_on: [borali-db]
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "curl", "--noproxy", "*", "-fsS", "http://127.0.0.1/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+networks:
+  private:
+    internal: true
+volumes:
+  data:
