@@ -14,7 +14,7 @@ git -C .. archive HEAD -- src public index.html package.json pnpm-lock.yaml pnpm
  grep -rqF https://borali-hom.mjdigital.cloud dist/assets
  curl --retry 3 -fsSL https://github.com/pocketbase/pocketbase/releases/download/v0.36.0/pocketbase_0.36.0_linux_amd64.zip -o pb.zip
  echo '8a49425c867c62b9327c2f132a4229aba22fbd2f380578ae860264aaea1307de  pb.zip' | sha256sum -c
- mkdir stage
+ mkdir -p stage
  unzip -q pb.zip pocketbase -d stage
  mv dist pocketbase/migrations stage/
  mkdir stage/hooks

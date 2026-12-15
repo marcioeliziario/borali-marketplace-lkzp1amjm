@@ -7,6 +7,9 @@ services:
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
+    environment:
+      BORALI_HOMOLOG_ADMIN_PASSWORD: ${BORALI_HOMOLOG_ADMIN_PASSWORD:?set a synthetic-only admin password}
+      BORALI_HOMOLOG_MERCHANT_PASSWORD: ${BORALI_HOMOLOG_MERCHANT_PASSWORD:?set a synthetic-only merchant password}
     volumes: [data:/pb_data]
     networks: [private]
   borali-web:

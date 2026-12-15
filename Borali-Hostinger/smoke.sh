@@ -13,7 +13,7 @@ probe GET /api/health 200
 probe GET /api/collections/cities/records 200
 curl --noproxy "*" -fsS http://127.0.0.1/api/collections/cities/records | grep -q "Borali Teste"
 probe GET /_/ 403
-probe POST /backend/v1/borali/orders 403
+probe POST /backend/v1/borali/orders 401
 probe POST /api/collections/orders/records 403
 probe POST /api/batch 403
 CHECK
