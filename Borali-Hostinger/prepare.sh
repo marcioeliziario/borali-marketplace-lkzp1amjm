@@ -19,6 +19,7 @@ git -C .. archive HEAD -- src public index.html package.json pnpm-lock.yaml pnpm
  mv dist pocketbase/migrations stage/
  mkdir stage/hooks
  cp pocketbase/hooks/{stores,products,orders}.pb.js stage/hooks/
+ cp pocketbase/migrations/9002_hom_fixtures.js stage/migrations/
 )
 rm -rf .stage
 mv "$tmp/stage" .stage
