@@ -31,6 +31,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useCity } from '@/contexts/CityContext'
 import { useCart, lineUnitPrice } from '@/contexts/CartContext'
 import { getMyAddresses, createAddress } from '@/services/customer'
+import { createOrder, newIdempotencyKey } from '@/services/orders'
 import type { CustomerAddress } from '@/types/customer'
 import type { Store } from '@/types'
 import { formatBRL } from '@/lib/catalog'
@@ -103,6 +104,7 @@ const CheckoutPage: React.FC = () => {
   const [customerNote, setCustomerNote] = useState('')
   const [submitAttempted, setSubmitAttempted] = useState(false)
   const [showPayload, setShowPayload] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
   const storeId = cartStore?.id || ''
   const storeFromCart = cartStore
@@ -209,6 +211,35 @@ const CheckoutPage: React.FC = () => {
     (!needsAddress || !!selectedAddress) &&
     !!paymentMethod &&
     !changeInvalid
+
+  // Payload usado somente para o pedido fictício do ambiente restrito de homologação.
+  const orderPayload = useMemo(() => ({
+    store_id: storeId,
+    idempotency_key: newIdempotencyKey(),
+    items: items.map((item) => ({
+      product_id: item.product.id,
+      quantity: item.quantity,
+      variation_key: item.selection?.variationKey || undefined,
+      complement_ids: item.selection?.complementOptions || undefined,
+    })),
+    fulfillment_type: fulfillment,
+    payment_method: paymentMethod || undefined,
+    delivery_address:
+      needsAddress && selectedAddress
+        ? {
+            street: selectedAddress.street,
+            number: selectedAddress.number || '',
+            neighborhood: selectedAddress.neighborhood || '',
+            complement: selectedAddress.complement || '',
+            reference: selectedAddress.reference || '',
+            cep: selectedAddress.cep || '',
+            city_name: selectedAddress.city_name || '',
+            state: selectedAddress.state || '',
+          }
+        : undefined,
+    pickup_name: fulfillment === 'pickup' ? user?.name || '' : undefined,
+    customer_note: customerNote || undefined,
+  }), [storeId, items, fulfillment, paymentMethod, needsAddress, selectedAddress, customerNote, user?.name])
 
   // Payload montado SÓ para conferência em DEV — nunca é enviado.
   const debugPayload = useMemo(() => {
@@ -333,11 +364,19 @@ const CheckoutPage: React.FC = () => {
     }
   }
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     setSubmitAttempted(true)
-    if (!canFinish) return
-    // BLOQUEIO DE HOMOLOGAÇÃO: NUNCA chamar createOrder aqui.
-    setShowPayload(true)
+    if (!canFinish || submitting) return
+    setSubmitting(true)
+    try {
+      const response = await createOrder(orderPayload)
+      toast({ title: 'Pedido fictício confirmado', description: `Pedido ${response.order.order_number} criado na homologação.` })
+      navigate(`/${city}/pedidos/${response.order.id}`)
+    } catch (err: any) {
+      toast({ title: 'Não foi possível confirmar', description: err?.message || 'Tente novamente.', variant: 'destructive' })
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -720,13 +759,10 @@ const CheckoutPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Confirmação de pedidos permanece bloqueada (regra comercial desta fase) */}
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs flex items-start gap-2">
-                <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
-                <span>
-                  A confirmação de pedidos está temporariamente indisponível. Seu carrinho permanece
-                  salvo.
-                </span>
+              {/* Confirmação fictícia habilitada somente nesta implantação restrita de homologação */}
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-blue-900 text-xs flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 text-blue-600 flex-shrink-0 mt-0.5" />
+                <span>Este botão cria somente um pedido fictício na homologação. Não há cobrança financeira real.</span>
               </div>
 
               <Button
@@ -734,9 +770,7 @@ const CheckoutPage: React.FC = () => {
                 disabled={!canFinish || belowMinimum}
                 className="w-full bg-[#1754AE] hover:bg-[#12428C] text-white text-xs font-bold py-2.5"
               >
-                {canFinish && !belowMinimum
-                  ? 'Revisar e confirmar pedido'
-                  : 'Preencha os obrigatórios'}
+                {submitting ? 'Confirmando pedido fictício…' : canFinish && !belowMinimum ? 'Confirmar pedido fictício' : 'Preencha os obrigatórios'}
               </Button>
 
               {/* 12 (DEV only): pré-visualização do payload */}
